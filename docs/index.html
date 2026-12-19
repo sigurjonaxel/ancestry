@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219o">
+  <link rel="stylesheet" href="index.css?v=20261219p">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -82,6 +82,10 @@
         </button>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn btn-secondary header-pill-btn header-quick-search-btn" id="btn-header-quick-search" title="Flýtileit að einstaklingi (/)" aria-label="Leita að einstaklingi" onclick="openQuickSearchModal()">
+          <i data-lucide="search" style="width: 14px; height: 14px;"></i>
+          <span>Leita</span>
+        </button>
         <button type="button" class="btn btn-secondary header-pill-btn" id="btn-rel-calc" title="Reikna skyldleika og finna sameiginlegan forföður" onclick="openRelationshipCalcModal()">
           <i data-lucide="git-compare" style="width: 14px; height: 14px;"></i>
           <span>Skyldleiki</span>
@@ -437,8 +441,8 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261219o"></script>
-  <script src="app.js?v=20261219o"></script>
+  <script src="static_client.js?v=20261219p"></script>
+  <script src="app.js?v=20261219p"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
@@ -974,6 +978,25 @@
       <span style="font-size: 0.74rem; color: var(--text-muted);">Smelltu á nafn í niðurstöðu til að hoppa beint þangað.</span>
       <button type="button" class="btn btn-secondary" onclick="closeRelationshipCalcModal()" style="margin-left: auto;">Loka</button>
     </div>
+  </dialog>
+
+  <!-- Native Dialog: Header Quick Search (Android & Desktop fast person jump) -->
+  <dialog class="saga-dialog quick-search-dialog" id="dialog-quick-search" aria-label="Flýtileit að einstaklingi">
+    <div class="qs-top-bar">
+      <div class="qs-input-wrap">
+        <i data-lucide="search" style="width: 16px; height: 16px; color: var(--accent-gold); flex-shrink: 0;"></i>
+        <input type="search" id="quick-search-input" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Leita að nafni, fæðingarári eða stað..." oninput="renderQuickSearchResults(this.value)" onkeydown="handleQuickSearchKeydown(event)">
+        <button type="button" class="qs-close-btn" onclick="closeQuickSearchModal()" aria-label="Loka leit">✕</button>
+      </div>
+      <div class="qs-meta-row">
+        <div class="qs-tree-pills" role="tablist" aria-label="Velja ættartré">
+          <button type="button" class="qs-tree-pill" id="qs-tree-sigurjon" onclick="switchQuickSearchTree('sigurjon')">🌳 Sigurjón</button>
+          <button type="button" class="qs-tree-pill" id="qs-tree-loa" onclick="switchQuickSearchTree('loa')">🌳 Lóa</button>
+        </div>
+        <span id="qs-result-count" class="qs-count-label"></span>
+      </div>
+    </div>
+    <div id="quick-search-results" class="qs-results-list"></div>
   </dialog>
 
 </body>

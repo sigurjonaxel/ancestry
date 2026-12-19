@@ -66,6 +66,7 @@ function dedupeFamilyPeople(arr) {
 async function initApp() {
   updateDebugBar('⏳ Hleð inn gögnum...');
   initEventListeners();
+  if (typeof initTreeCollapsePreference === 'function') initTreeCollapsePreference();
   if (typeof updateMasterUI === 'function') updateMasterUI();
   try {
     await loadTreesList();
@@ -1303,13 +1304,10 @@ function bindTreePanAndPinch() {
   }, { passive: true });
 }
 
-window.toggleCollapseTree = function() {
+function applyTreeCollapsedUI(collapsed, persist = true) {
   const card = document.getElementById('interactive-tree-card');
   if (!card) return;
-  if (treeViewState.fullView) {
-    toggleMaximizeTree(false);
-  }
-  treeViewState.collapsed = !treeViewState.collapsed;
+  treeViewState.collapsed = Boolean(collapsed);
   card.classList.toggle('tree-collapsed', treeViewState.collapsed);
 
   const btn = document.getElementById('btn-collapse-tree');
@@ -1324,7 +1322,202 @@ window.toggleCollapseTree = function() {
     icon.setAttribute('data-lucide', treeViewState.collapsed ? 'plus' : 'chevron-up');
     try { if (window.lucide) lucide.createIcons(); } catch (e) {}
   }
+  if (persist) {
+    try { localStorage.setItem('saga_tree_collapsed_v1', treeViewState.collapsed ? '1' : '0'); } catch (e) {}
+  }
+}
+
+function initTreeCollapsePreference() {
+  let saved = null;
+  try { saved = localStorage.getItem('saga_tree_collapsed_v1'); } catch (e) {}
+  const isMobile = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
+  const shouldCollapse = saved === '1' ? true : (saved === '0' ? false : isMobile);
+  applyTreeCollapsedUI(shouldCollapse, false);
+}
+
+window.toggleCollapseTree = function(forceState) {
+  if (treeViewState.fullView) {
+    toggleMaximizeTree(false);
+  }
+  const next = typeof forceState === 'boolean' ? forceState : !treeViewState.collapsed;
+  applyTreeCollapsedUI(next, true);
 };
+
+// ===== Header Quick Search (Android & Desktop fast person jump) =====
+let quickSearchActiveIdx = 0;
+let quickSearchMatches = [];
+
+function normalizeSearchFold(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ð/gi, 'd')
+    .replace(/þ/gi, 'th')
+    .replace(/æ/gi, 'ae')
+    .replace(/[øö]/gi, 'o')
+    .toLowerCase()
+    .trim();
+}
+
+function syncQuickSearchTreePills() {
+  const sig = document.getElementById('qs-tree-sigurjon');
+  const loa = document.getElementById('qs-tree-loa');
+  if (sig) sig.classList.toggle('active', state.selectedTreeId === 'sigurjon');
+  if (loa) loa.classList.toggle('active', state.selectedTreeId === 'loa');
+}
+
+window.openQuickSearchModal = function() {
+  const dlg = document.getElementById('dialog-quick-search');
+  if (!dlg) return;
+  syncQuickSearchTreePills();
+  const inp = document.getElementById('quick-search-input');
+  if (inp) inp.value = '';
+  quickSearchActiveIdx = 0;
+  renderQuickSearchResults('');
+  if (typeof dlg.showModal === 'function') {
+    if (!dlg.open) dlg.showModal();
+  } else {
+    dlg.setAttribute('open', '');
+  }
+  requestAnimationFrame(() => {
+    if (inp) inp.focus();
+  });
+};
+
+window.closeQuickSearchModal = function() {
+  const dlg = document.getElementById('dialog-quick-search');
+  if (!dlg) return;
+  if (typeof dlg.close === 'function' && dlg.open) dlg.close();
+  else dlg.removeAttribute('open');
+};
+
+window.switchQuickSearchTree = async function(treeId) {
+  if (!treeId || treeId === state.selectedTreeId) {
+    syncQuickSearchTreePills();
+    return;
+  }
+  state.selectedTreeId = treeId;
+  const sel = document.getElementById('tree-select');
+  if (sel) sel.value = treeId;
+  syncQuickSearchTreePills();
+  const resEl = document.getElementById('quick-search-results');
+  if (resEl) resEl.innerHTML = '<div style="padding:1rem;text-align:center;color:var(--text-muted);font-size:0.82rem;">Hleð inn ættartré...</div>';
+  await loadTree(treeId);
+  const inp = document.getElementById('quick-search-input');
+  renderQuickSearchResults(inp ? inp.value : '');
+};
+
+window.renderQuickSearchResults = function(query) {
+  const listEl = document.getElementById('quick-search-results');
+  const countEl = document.getElementById('qs-result-count');
+  if (!listEl) return;
+
+  const qFold = normalizeSearchFold(query);
+  const tokens = qFold ? qFold.split(/\s+/).filter(Boolean) : [];
+  const all = Array.isArray(state.people) ? state.people : [];
+
+  let scored;
+  if (tokens.length === 0) {
+    scored = all.slice(0, 40).map(p => ({ p, score: 1 }));
+  } else {
+    const phonTokens = tokens.map(t => t.replace(/^au/, 'a'));
+    scored = [];
+    for (const p of all) {
+      const nameFold = normalizeSearchFold(p.name);
+      const namePhon = nameFold.split(/\s+/).map(w => w.replace(/^au/, 'a')).join(' ');
+      const metaFold = `${normalizeSearchFold(p.birth_year)} ${normalizeSearchFold(p.birth_date)} ${normalizeSearchFold(p.birth_place)}`;
+      const hay = `${nameFold} ${metaFold}`;
+      const hayPhon = `${namePhon} ${metaFold}`;
+      const exactAll = tokens.every(t => hay.includes(t));
+      const phonAll = !exactAll && phonTokens.every(t => hayPhon.includes(t));
+      if (!exactAll && !phonAll) continue;
+      let sc = 1;
+      const inNameExact = tokens.every(t => nameFold.includes(t));
+      const inNamePhon = !inNameExact && phonTokens.every(t => namePhon.includes(t));
+      if (nameFold.startsWith(qFold)) sc += 30;
+      else if (inNameExact) sc += 20;
+      else if (inNamePhon) sc += 16;
+      if (p.avatar_url) sc += 2;
+      if (p.birth_year && Number(p.birth_year) >= 1920) sc += 1;
+      scored.push({ p, score: sc });
+    }
+    scored.sort((a, b) => b.score - a.score || String(a.p.name || '').localeCompare(String(b.p.name || ''), 'is'));
+  }
+
+  quickSearchMatches = scored.slice(0, 50).map(x => x.p);
+  quickSearchActiveIdx = 0;
+
+  if (countEl) {
+    countEl.textContent = tokens.length
+      ? `${scored.length} fundust`
+      : `${all.length} einstaklingar`;
+  }
+
+  if (quickSearchMatches.length === 0) {
+    listEl.innerHTML = '<div style="padding:1.25rem;text-align:center;color:var(--text-muted);font-size:0.84rem;">Enginn einstaklingur fannst.</div>';
+    return;
+  }
+
+  listEl.innerHTML = quickSearchMatches.map((p, idx) => {
+    const safeId = escapeHtmlSafe(p.id);
+    const safeName = escapeHtmlSafe(p.name || 'Óþekkt nafn');
+    const avatarSrc = getDisplayAvatarSrc(p.avatar_url || '');
+    const initials = escapeHtmlSafe(getInitials(p.name));
+    const years = [p.birth_year ? `f. ${p.birth_year}` : '', p.death_year ? `d. ${p.death_year}` : ''].filter(Boolean).join(' – ');
+    const place = p.birth_place ? escapeHtmlSafe(String(p.birth_place).split(',')[0].trim()) : '';
+    const meta = [years, place].filter(Boolean).join(' • ');
+    return `
+      <button type="button" class="qs-result-item ${idx === 0 ? 'active' : ''}" data-qs-idx="${idx}" onclick="selectQuickSearchResult('${safeId}')">
+        <div class="qs-avatar">
+          ${avatarSrc ? `<img src="${avatarSrc}" alt="" loading="lazy">` : initials}
+        </div>
+        <div class="qs-item-body">
+          <div class="qs-item-name">${safeName}</div>
+          ${meta ? `<div class="qs-item-meta">${meta}</div>` : ''}
+        </div>
+      </button>
+    `;
+  }).join('');
+};
+
+window.handleQuickSearchKeydown = function(e) {
+  if (!quickSearchMatches.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    quickSearchActiveIdx = (quickSearchActiveIdx + 1) % quickSearchMatches.length;
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    quickSearchActiveIdx = (quickSearchActiveIdx - 1 + quickSearchMatches.length) % quickSearchMatches.length;
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const chosen = quickSearchMatches[quickSearchActiveIdx] || quickSearchMatches[0];
+    if (chosen) selectQuickSearchResult(chosen.id);
+    return;
+  } else {
+    return;
+  }
+  document.querySelectorAll('#quick-search-results .qs-result-item').forEach((el, i) => {
+    const isAct = i === quickSearchActiveIdx;
+    el.classList.toggle('active', isAct);
+    if (isAct) el.scrollIntoView({ block: 'nearest' });
+  });
+};
+
+window.selectQuickSearchResult = function(personId) {
+  closeQuickSearchModal();
+  if (personId) selectPerson(personId);
+};
+
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+    const authOverlay = document.getElementById('saga-auth-overlay');
+    if (authOverlay && authOverlay.style.display !== 'none') return;
+    e.preventDefault();
+    openQuickSearchModal();
+  }
+});
 
 window.toggleTreeBranchesCompact = function() {
   treeViewState.compactBranches = !treeViewState.compactBranches;
