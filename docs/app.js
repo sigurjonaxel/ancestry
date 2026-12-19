@@ -2284,6 +2284,7 @@ if (document.readyState === 'loading') {
 
 window.updateLocalEditsBadge = function() {
   const btn = document.getElementById('btn-export-local-edits');
+  const clearBtn = document.getElementById('btn-clear-local-edits');
   const lbl = document.getElementById('local-edits-count-label');
   if (!btn || !lbl) return;
   if (window.SAGA_IS_STATIC && typeof window.getLocalEditsCount === 'function') {
@@ -2291,10 +2292,19 @@ window.updateLocalEditsBadge = function() {
     if (n > 0) {
       lbl.textContent = String(n);
       btn.style.display = 'inline-flex';
+      if (clearBtn) clearBtn.style.display = 'inline-flex';
       return;
     }
   }
   btn.style.display = 'none';
+  if (clearBtn) clearBtn.style.display = 'none';
+};
+
+window.handleClearLocalEdits = function() {
+  if (!confirm('Hreinsa staðbundnar vafra-breytingar og hlaða inn nýjasta grunni af netinu?')) return;
+  if (typeof window.clearLocalEdits === 'function') window.clearLocalEdits();
+  localStorage.removeItem('saga_person_avatar_overrides');
+  window.location.reload();
 };
 
 window.handleExportLocalEdits = function() {

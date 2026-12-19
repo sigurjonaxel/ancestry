@@ -145,6 +145,9 @@
             <button type="button" class="btn btn-secondary" id="btn-export-local-edits" onclick="handleExportLocalEdits()" title="Flytja út staðbundnar breytingar (JSON) til að vista varanlega í grunn" style="display: none; font-size: 0.73rem; padding: 0.35rem 0.55rem; background: rgba(56,161,105,0.18); border-color: rgba(56,161,105,0.5); color: #9ae6b4; font-weight: 600; align-items: center; justify-content: center; gap: 4px;">
               <i data-lucide="download" style="width: 13px; height: 13px;"></i> <span id="local-edits-count-label">0</span>
             </button>
+            <button type="button" class="btn btn-secondary" id="btn-clear-local-edits" onclick="handleClearLocalEdits()" title="Hreinsa staðbundnar vafra-breytingar og hlaða inn nýjasta grunni" style="display: none; font-size: 0.73rem; padding: 0.35rem 0.5rem; background: rgba(229,62,62,0.14); border-color: rgba(229,62,62,0.45); color: #feb2b2; font-weight: 600; align-items: center; justify-content: center; gap: 3px;">
+              <i data-lucide="rotate-ccw" style="width: 13px; height: 13px;"></i>
+            </button>
           </div>
         </div>
 
@@ -579,8 +582,8 @@
   </div>
 
   <!-- App Logic script -->
-  <script src="static_client.js?v=20261219b"></script>
-  <script src="app.js?v=20261219b"></script>
+  <script src="static_client.js?v=20261219c"></script>
+  <script src="app.js?v=20261219c"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
