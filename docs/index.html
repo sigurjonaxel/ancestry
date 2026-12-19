@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219">
+  <link rel="stylesheet" href="index.css?v=20261219h">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -68,52 +68,45 @@
   <div class="app-container">
     <!-- Header -->
     <header class="app-header">
-            <div class="brand">
-        <button class="panel-toggle-btn" id="btn-toggle-sidebar" title="Fela / Sýna vinstri hliðarstiku (Einstaklingalista)" onclick="toggleSidebarCollapse()">
+      <div class="brand">
+        <button class="panel-toggle-btn" id="btn-toggle-sidebar" title="Fela / Sýna einstaklingalista" onclick="toggleSidebarCollapse()">
           <i data-lucide="panel-left-close" id="sidebar-toggle-icon" style="width: 16px; height: 16px;"></i>
-          <span id="sidebar-toggle-text">Fela stiku</span>
+          <span id="sidebar-toggle-text">Listi</span>
         </button>
         <button class="mobile-menu-btn" id="mobile-menu-toggle" aria-label="Opna valmynd" style="display: none;">
           <i data-lucide="menu"></i>
         </button>
         <span class="brand-logo">Saga</span>
-        <span class="brand-tagline">Ættfræðiaðstoð</span>
-        <button type="button" id="header-cloud-sync-btn" onclick="syncCloudNow()" title="Smelltu til að samstilla breytingar við skýið núna" style="display: inline-flex; align-items: center; gap: 4px; margin-left: 0.35rem; padding: 0.22rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; cursor: pointer; border: 1px solid rgba(184,134,11,0.45); background: rgba(184,134,11,0.14); color: var(--accent-gold); white-space: nowrap;">
+        <button type="button" id="header-cloud-sync-btn" onclick="syncCloudNow()" title="Smelltu til að samstilla breytingar við skýið núna" style="display: inline-flex; align-items: center; gap: 4px; margin-left: 0.25rem; padding: 0.22rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; cursor: pointer; border: 1px solid rgba(184,134,11,0.45); background: rgba(184,134,11,0.14); color: var(--accent-gold); white-space: nowrap;">
           <span id="header-cloud-sync-text">☁️ Tengist...</span>
         </button>
       </div>
       <div class="header-actions">
-          <button class="btn btn-secondary" id="btn-open-feedback" title="Senda ábendingu eða skjáskot af símanum" onclick="openFeedbackModal()" style="background: rgba(184,134,11,0.15); border-color: var(--accent-gold); color: var(--accent-gold); font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
-            <i data-lucide="message-square-plus" style="width: 14px; height: 14px;"></i>
-            <span>💡 Senda ábendingu</span>
-          </button>
-                        <button class="btn btn-secondary" id="btn-tree-stats" title="Skoða skemmtilega ættartölfræði og met" onclick="openTreeStatsModal()" style="background: rgba(184,134,11,0.18); border-color: var(--accent-gold); color: var(--accent-gold); font-weight: 600; font-size: 0.76rem; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-tree-stats" title="Skoða ættartölfræði og met" onclick="openTreeStatsModal()">
           <i data-lucide="bar-chart-2" style="width: 14px; height: 14px;"></i>
-          <span>📊 Tölfræði & Met</span>
+          <span>Tölfræði</span>
         </button>
-        <button class="btn btn-secondary" id="btn-notable-articles" title="Skoða allar sögulegar greinar úr blöðum og tímaritum" onclick="openNotableArticlesModal()" style="background: rgba(184,134,11,0.18); border-color: var(--accent-gold); color: var(--accent-gold); font-weight: 600; font-size: 0.76rem; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-notable-articles" title="Sögulegar greinar úr blöðum" onclick="openNotableArticlesModal()">
           <i data-lucide="newspaper" style="width: 14px; height: 14px;"></i>
-          <span>📜 Sögulegar greinar</span>
+          <span>Greinar</span>
         </button>
-        <button class="btn btn-secondary" id="btn-tree-snapshots" title="Skoða og taka öryggisafrit/útgáfur af trénu" onclick="openTreeSnapshotsModal()" style="background: rgba(184,134,11,0.18); border-color: var(--accent-gold); color: var(--accent-gold); font-weight: 600; font-size: 0.76rem; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
-          <i data-lucide="git-branch" style="width: 14px; height: 14px;"></i>
-          <span>🏷️ Útgáfur trés</span>
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-header-more" popovertarget="header-more-popover" onclick="toggleHeaderMoreFallback(event)" title="Fleiri aðgerðir" aria-label="Fleiri aðgerðir">
+          <i data-lucide="more-horizontal" style="width: 15px; height: 15px;"></i>
         </button>
-
-        <button class="btn btn-secondary" id="btn-master-portal" onclick="handleMasterButtonClick()" title="Master umsjón (PIN: 6243)" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.2); color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
-          <i data-lucide="key" id="master-btn-icon" style="width: 14px; height: 14px;"></i>
-          <span id="master-btn-text">🔑 Master</span>
-          <span id="master-badge-count" style="display: none; background: #e53e3e; color: #fff; border-radius: 10px; padding: 1px 6px; font-size: 0.68rem; font-weight: 700; margin-left: 3px;">0</span>
-        </button>
-
-        <button class="btn btn-secondary" id="btn-lock-app" title="Læsa ættartrénu (Útskrá)" onclick="lockSaga()" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.2); color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
-          <i data-lucide="lock" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
-          <span>🔒 Læsa</span>
-        </button>
-        
-        <button class="btn btn-primary" id="btn-show-help">
-          <span class="btn-text">Hjálp</span>
-        </button>
+        <div id="header-more-popover" popover="auto" class="saga-header-popover">
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); toggleMaximizeTree();">
+            <i data-lucide="maximize-2" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>Fullskjár ættartré</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openCreatePersonModal();">
+            <i data-lucide="user-plus" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>Nýr einstaklingur</span>
+          </button>
+          <button type="button" class="saga-popover-item" id="btn-lock-app" onclick="closeHeaderMorePopover(); lockSaga();">
+            <i data-lucide="lock" style="width: 14px; height: 14px; color: #ff8888;"></i>
+            <span>Læsa ættartré</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -346,197 +339,44 @@
             </div>
           </div>
 
-          <!-- Column 2: Working Workspace (OCR, Bio, Notes) -->
-          <div class="card" style="padding: 1.5rem; height: 100%; display: flex; flex-direction: column; overflow-y: auto; max-height: calc(100vh - 140px);">
-            <div class="tab-bar">
-              <div class="tab active" data-tab="tab-pedigree">
-                <i data-lucide="network" style="width: 14px; height: 14px; display: inline-block; vertical-align: middle; margin-right: 0.25rem; color: var(--accent-gold);"></i>
-                🌳 Gagnvirkt Ættartré
+          <!-- Column 2: Interactive Family Tree (Dedicated, Collapsible & Full-View) -->
+          <div class="card tree-workspace-card" id="interactive-tree-card">
+            <div class="tree-toolbar" id="tree-toolbar">
+              <div class="tree-toolbar-left">
+                <i data-lucide="network" style="width: 16px; height: 16px; color: var(--accent-gold); flex-shrink: 0;"></i>
+                <span class="tree-toolbar-title" id="tree-nav-title">Gagnvirkt ættartré</span>
+                <span class="tree-toolbar-focus-pill" id="tree-toolbar-focus-pill"></span>
               </div>
-              <div class="tab" data-tab="tab-ocr">
-                <i data-lucide="scan-text" style="width: 14px; height: 14px; display: inline-block; vertical-align: middle; margin-right: 0.25rem;"></i>
-                1. Minningargrein (OCR)
-              </div>
-              <div class="tab" data-tab="tab-bio">
-                <i data-lucide="file-text" style="width: 14px; height: 14px; display: inline-block; vertical-align: middle; margin-right: 0.25rem;"></i>
-                2. Ævisaga & Sniðmát
-              </div>
-              <div class="tab" data-tab="tab-saved">
-                <i data-lucide="archive" style="width: 14px; height: 14px; display: inline-block; vertical-align: middle; margin-right: 0.25rem;"></i>
-                3. Vistuð gögn (<span id="saved-notes-count">0</span>)
-              </div>
-              <div class="tab" data-tab="tab-sources">
-                <i data-lucide="book-open" style="width: 14px; height: 14px; display: inline-block; vertical-align: middle; margin-right: 0.25rem;"></i>
-                4. Sögubók & Ljósmyndir
-              </div>
-            </div>
-
-            
-            <!-- Tab: Interactive Family Tree Navigator -->
-            <div class="tab-content" id="tab-pedigree" style="display: block;">
-              <!-- Compact Single-Line Sub-Header (Only 30px tall) -->
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; padding: 0.25rem 0.5rem; background: rgba(184,134,11,0.06); border-radius: 6px; border: 1px solid rgba(184,134,11,0.15);">
-                <div style="display: flex; align-items: center; gap: 0.4rem;">
-                  <i data-lucide="git-fork" style="width: 13px; height: 13px; color: var(--accent-gold);"></i>
-                  <span id="tree-nav-title" style="font-size: 0.78rem; font-weight: 700; color: var(--accent-gold);">Ættartré & Afkomendur</span>
-                  <span style="font-size: 0.68rem; color: var(--text-muted); margin-left: 0.25rem;">(Smelltu á spjald til að flakka)</span>
-                </div>
-                <div style="display: flex; gap: 0.35rem; align-items: center;">
-                  <button class="panel-toggle-btn" id="btn-maximize-tree" onclick="toggleMaximizeTree()" title="Stækka ættartré yfir allan skjáinn" style="padding: 0.2rem 0.5rem; font-size: 0.68rem;">
-                    <i data-lucide="maximize-2" id="maximize-tree-icon" style="width: 11px; height: 11px;"></i>
-                    <span id="maximize-tree-text">Fullskjár</span>
-                  </button>
-                  <button class="btn btn-secondary" onclick="renderInteractiveTree()" style="font-size: 0.68rem; padding: 0.2rem 0.5rem; display: inline-flex; align-items: center; gap: 3px;">
-                    <i data-lucide="rotate-ccw" style="width: 11px; height: 11px;"></i> Miðja
-                  </button>
-                </div>
-              </div>
-
-              <!-- Interactive Visual Tree Container -->
-              <div id="interactive-tree-canvas" style="background: radial-gradient(circle at 50% 50%, rgba(30,35,45,0.6) 0%, rgba(13,15,18,0.95) 100%); border: 1px solid var(--border-color); border-radius: 10px; padding: 1.5rem; min-height: 520px; overflow-x: auto; overflow-y: auto;">
-                <div style="text-align: center; color: var(--text-muted); padding: 4rem 0;">
-                  <i data-lucide="loader-2" class="spin" style="width: 32px; height: 32px; color: var(--accent-gold);"></i>
-                  <div style="margin-top: 0.5rem;">Hleð inn ættartré...</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 1: OCR -->
-            <div class="tab-content" id="tab-ocr" style="display: none;">
-              <div class="editor-grid">
-                <!-- Image upload and preview -->
-                <div style="display: flex; flex-direction: column; gap: 1rem;">
-                  <div style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 0.5rem;">
-                    Taktu skjáskot af minningargrein (t.d. af Tímarit.is eða Mbl.is), dragðu hana hingað eða límdu (Ctrl+V) til að lesa textann með íslenskum stafariti.
-                  </div>
-                  
-                  <label class="ocr-dropzone" id="ocr-dropzone">
-                    <i data-lucide="image"></i>
-                    <p style="font-weight: 600;">Dragðu mynd hingað eða smelltu</p>
-                    <p style="font-size: 0.75rem; color: var(--text-muted);">Einnig hægt að líma mynd með Ctrl+V</p>
-                    <input type="file" id="ocr-file-input" accept="image/*">
-                  </label>
-
-                  <div class="ocr-preview-container" id="ocr-preview-container" style="display: none;">
-                    <span class="relation-label">Mynd í vinnslu</span>
-                    <img src="" alt="Obituary Scan" class="ocr-image-preview" id="ocr-image-preview">
-                    <button class="btn btn-secondary" id="btn-clear-image" style="align-self: flex-start;">
-                      <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i> Fjarlægja mynd
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Extracted Text Area -->
-                <div class="textarea-container">
-                  <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <label for="ocr-raw-text">Texti úr mynd (Hrálesið)</label>
-                    <div id="ocr-status" style="font-size: 0.8rem; display: flex; align-items: center; gap: 0.5rem;">
-                      <!-- Status or Progress -->
-                    </div>
-                  </div>
-                  <textarea id="ocr-raw-text" placeholder="Hér birtist textinn úr myndinni eftir lestur... eða þú getur límt inn texta beint af Tímarit.is."></textarea>
-                  <div class="btn-group">
-                    <button class="btn btn-primary" id="btn-run-ocr" disabled>
-                      <i data-lucide="play" style="width: 14px; height: 14px;"></i> Keyra textalestur (OCR)
-                    </button>
-                    <button class="btn btn-secondary" id="btn-format-to-bio">
-                      Senda í sniðmát <i data-lucide="arrow-right" style="width: 14px; height: 14px;"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 2: Biography & Format -->
-            <div class="tab-content" id="tab-bio" style="display: none;">
-              <div style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1rem;">
-                Hér geturðu skipulagt textann fyrir Ancestry. Veldu sniðmát til að búa til fallega uppsetta ævisögu og tímatal.
-              </div>
-              
-              <div style="display: flex; gap: 1rem; margin-bottom: 1rem; align-items: center; flex-wrap: wrap;">
-                <span class="relation-label">Sniðmát:</span>
-                <button class="btn btn-secondary" id="template-bio-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">
-                  Ævisaga + Tímatal
+              <div class="tree-toolbar-actions">
+                <button type="button" class="tree-ctrl-btn" id="btn-tree-density" onclick="toggleTreeBranchesCompact()" title="Þjappa / Sýna allar greinar">
+                  <i data-lucide="fold-vertical" id="tree-density-icon" style="width: 13px; height: 13px;"></i>
+                  <span id="tree-density-text">Þjappa</span>
                 </button>
-                <button class="btn btn-secondary" id="template-timeline-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">
-                  Aðeins Tímatal
+                <div class="tree-zoom-group" id="tree-zoom-group">
+                  <button type="button" class="tree-ctrl-btn tree-ctrl-icon-only" onclick="adjustTreeZoom(-0.12)" title="Minnka">−</button>
+                  <button type="button" class="tree-ctrl-btn tree-zoom-label" id="tree-zoom-label" onclick="resetTreeZoom()" title="Endurstilla aðdrátt">100%</button>
+                  <button type="button" class="tree-ctrl-btn tree-ctrl-icon-only" onclick="adjustTreeZoom(0.12)" title="Stækka">+</button>
+                </div>
+                <button type="button" class="tree-ctrl-btn tree-ctrl-mobile-mode" id="btn-tree-mobile-mode" onclick="toggleMobileTreeMode()" title="Skipta milli spjalda og 2D trémyndar">
+                  <i data-lucide="git-fork" style="width: 13px; height: 13px;"></i>
+                  <span id="tree-mobile-mode-text">2D tré</span>
                 </button>
-                <button class="btn btn-secondary" id="template-simple-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">
-                  Einföld minning
+                <button type="button" class="tree-ctrl-btn" id="btn-collapse-tree" onclick="toggleCollapseTree()" title="Fela / Opna ættartré">
+                  <i data-lucide="chevron-up" id="collapse-tree-icon" style="width: 14px; height: 14px;"></i>
+                  <span id="collapse-tree-text">Fela</span>
+                </button>
+                <button type="button" class="tree-ctrl-btn tree-ctrl-gold" id="btn-maximize-tree" onclick="toggleMaximizeTree()" title="Opna ættartré í fullri stærð (Full View)">
+                  <i data-lucide="maximize-2" id="maximize-tree-icon" style="width: 13px; height: 13px;"></i>
+                  <span id="maximize-tree-text">Fullskjár</span>
                 </button>
               </div>
-
-              <div class="editor-grid" style="flex: 1;">
-                <!-- Final Markdown/Text Area -->
-                <div class="textarea-container">
-                  <label for="formatted-bio-text">Lokaútgáfa (fyrir Ancestry)</label>
-                  <textarea id="formatted-bio-text" placeholder="Veldu sniðmát eða skrifaðu textann hér. Hann er tilbúinn til að vera afritaður yfir á Ancestry."></textarea>
-                  <div class="btn-group">
-                    <button class="btn btn-primary" id="btn-copy-bio">
-                      <i data-lucide="copy" style="width: 14px; height: 14px;"></i> Afrita texta
-                    </button>
-                    <button class="btn btn-secondary" id="btn-save-note">
-                      <i data-lucide="save" style="width: 14px; height: 14px;"></i> Vista staðbundið í Saga
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Structured Preview (Timeline and parsed data) -->
-                <div style="display: flex; flex-direction: column; gap: 1rem; background: rgba(13,15,18,0.4); padding: 1rem; border-radius: 6px; border: 1px solid var(--border-color); overflow-y: auto; max-height: 400px;">
-                  <span class="relation-label" style="border-bottom: 1px solid rgba(184,134,11,0.1); padding-bottom: 0.25rem;">
-                    Upplýsingar úr texta (Greint af kerfi)
-                  </span>
-                  
-                  <div id="parsed-fields-container" style="display: flex; flex-direction: column; gap: 0.75rem;">
-                    <div style="display: flex; justify-content: space-between; font-size: 0.85rem;">
-                      <span style="color: var(--text-muted);">Tímatal viðburða:</span>
-                      <button id="btn-extract-events" class="btn btn-secondary" style="padding: 0.2rem 0.5rem; font-size: 0.75rem;">
-                        Greina atburði úr texta
-                      </button>
-                    </div>
-                    
-                    <!-- Dynamic Timeline generated from text -->
-                    <div class="timeline-list" id="dynamic-timeline">
-                      <!-- Render events here -->
-                      <div style="font-size: 0.8rem; color: var(--text-muted); font-style: italic;">
-                        Smelltu á „Greina atburði úr texta“ til að finna sjálfkrafa ártöl og viðburði í textanum.
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
 
-            <!-- Tab 3: Saved Notes -->
-            <div class="tab-content" id="tab-saved" style="display: none;">
-              <div style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1rem;">
-                Hér eru vistuð gögn og minningargreinar sem þú hefur unnið í Saga fyrir þessa persónu. Þau eru geymd í vafra tölvunnar þinnar.
-              </div>
-              <div id="saved-notes-list" style="display: flex; flex-direction: column; gap: 1rem;">
-                <!-- Render saved items -->
-                <div style="text-align: center; padding: 3rem; color: var(--text-muted);">
-                  Engin gögn vistuð fyrir þessa persónu ennþá.
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 4: Sources & Images -->
-            <div class="tab-content" id="tab-sources" style="display: none;">
-              <div class="tab-section-title" style="color: var(--accent-gold); font-size: 1.1rem; font-weight: 600; margin-bottom: 1rem; border-bottom: 1px solid rgba(184,134,11,0.2); padding-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
-                <i data-lucide="book-open" style="width: 18px; height: 18px;"></i>
-                Staðfestar heimildir og ljósmyndir fyrir persónu
-              </div>
-              
-              <div id="person-tab-sources-gallery" style="margin-bottom: 2rem;">
-                <!-- Person sources rendered here -->
-              </div>
-
-              <div class="tab-section-title" style="color: var(--accent-gold); font-size: 1.1rem; font-weight: 600; margin-bottom: 1rem; border-bottom: 1px solid rgba(184,134,11,0.2); padding-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
-                <i data-lucide="file-text" style="width: 18px; height: 18px;"></i>
-                Almennt yfirlit rannsóknarinnar
-              </div>
-              <div id="sources-markdown-view" style="background: rgba(13,15,18,0.4); padding: 1.5rem; border-radius: 8px; border: 1px solid var(--border-color); max-height: 400px; overflow-y: auto; line-height: 1.6;">
-                Hleð inn heimildum...
+            <!-- Interactive Visual Tree Container -->
+            <div id="interactive-tree-canvas" class="saga-tree-canvas">
+              <div style="text-align: center; color: var(--text-muted); padding: 4rem 0;">
+                <i data-lucide="loader-2" class="spin" style="width: 32px; height: 32px; color: var(--accent-gold);"></i>
+                <div style="margin-top: 0.5rem;">Hleð inn ættartré...</div>
               </div>
             </div>
           </div>
@@ -589,8 +429,8 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261219g"></script>
-  <script src="app.js?v=20261219g"></script>
+  <script src="static_client.js?v=20261219h"></script>
+  <script src="app.js?v=20261219h"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">

@@ -1052,6 +1052,125 @@ async function saveSettings() {
 // GLÆSILEGT GAGNVIRKT ÆTTARTRÉ (DESKTOP + MOBILE ENGINE)
 // ==========================================
 
+let treeViewState = {
+  collapsed: false,
+  compactBranches: false,
+  fullView: false,
+  zoom: 1,
+  mobile2D: false
+};
+
+function getInitials(fullName) {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function getSexClass(person) {
+  const sx = String((person && person.sex) || '').trim().toUpperCase();
+  if (sx === 'M') return 'st-sex-m';
+  if (sx === 'F') return 'st-sex-f';
+  const nm = String((person && person.name) || '').toLowerCase();
+  if (nm.endsWith('son')) return 'st-sex-m';
+  if (nm.endsWith('dóttir')) return 'st-sex-f';
+  return '';
+}
+
+function formatLifespanCompact(person) {
+  if (!person) return '';
+  const b = person.birth_year ? String(person.birth_year).trim() : '';
+  const d = person.death_year ? String(person.death_year).trim() : '';
+  if (b && d) return `${b} – ${d}`;
+  if (b) return `f. ${b}`;
+  if (d) return `d. ${d}`;
+  return '';
+}
+
+function applyTreeZoomTransform() {
+  const inner = document.querySelector('#interactive-tree-canvas .st-zoom-stage');
+  if (inner) {
+    inner.style.transform = `scale(${treeViewState.zoom})`;
+    inner.style.transformOrigin = 'top center';
+  }
+  const lbl = document.getElementById('tree-zoom-label');
+  if (lbl) lbl.textContent = `${Math.round(treeViewState.zoom * 100)}%`;
+}
+
+window.adjustTreeZoom = function(delta) {
+  treeViewState.zoom = Math.max(0.6, Math.min(1.45, Math.round((treeViewState.zoom + delta) * 100) / 100));
+  applyTreeZoomTransform();
+};
+
+window.resetTreeZoom = function() {
+  treeViewState.zoom = 1;
+  applyTreeZoomTransform();
+};
+
+window.toggleCollapseTree = function() {
+  const card = document.getElementById('interactive-tree-card');
+  if (!card) return;
+  if (treeViewState.fullView) {
+    toggleMaximizeTree(false);
+  }
+  treeViewState.collapsed = !treeViewState.collapsed;
+  card.classList.toggle('tree-collapsed', treeViewState.collapsed);
+
+  const icon = document.getElementById('collapse-tree-icon');
+  const txt = document.getElementById('collapse-tree-text');
+  if (txt) txt.textContent = treeViewState.collapsed ? 'Opna' : 'Fela';
+  if (icon) {
+    icon.setAttribute('data-lucide', treeViewState.collapsed ? 'chevron-down' : 'chevron-up');
+    try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  }
+};
+
+window.toggleTreeBranchesCompact = function() {
+  treeViewState.compactBranches = !treeViewState.compactBranches;
+  const txt = document.getElementById('tree-density-text');
+  const icon = document.getElementById('tree-density-icon');
+  if (txt) txt.textContent = treeViewState.compactBranches ? 'Sýna allt' : 'Þjappa';
+  if (icon) {
+    icon.setAttribute('data-lucide', treeViewState.compactBranches ? 'unfold-vertical' : 'fold-vertical');
+  }
+  document.querySelectorAll('#interactive-tree-canvas details[data-secondary-branch="true"]').forEach(det => {
+    det.open = !treeViewState.compactBranches;
+  });
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+};
+
+window.toggleMobileTreeMode = function() {
+  treeViewState.mobile2D = !treeViewState.mobile2D;
+  const canvas = document.getElementById('interactive-tree-canvas');
+  if (canvas) canvas.classList.toggle('force-2d-tree', treeViewState.mobile2D);
+  const txt = document.getElementById('tree-mobile-mode-text');
+  if (txt) txt.textContent = treeViewState.mobile2D ? 'Spjöld' : '2D tré';
+};
+
+window.toggleHeaderMoreFallback = function(e) {
+  if (Object.hasOwn(HTMLElement.prototype, 'popover')) return;
+  if (e) e.preventDefault();
+  const pop = document.getElementById('header-more-popover');
+  if (pop) pop.classList.toggle('popover-fallback-open');
+};
+
+window.closeHeaderMorePopover = function() {
+  const pop = document.getElementById('header-more-popover');
+  if (!pop) return;
+  try {
+    if (typeof pop.hidePopover === 'function' && pop.matches(':popover-open')) {
+      pop.hidePopover();
+    }
+  } catch (e) {}
+  pop.classList.remove('popover-fallback-open');
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && treeViewState.fullView) {
+    toggleMaximizeTree(false);
+  }
+});
+
 async function renderInteractiveTree() {
   const container = document.getElementById('interactive-tree-canvas');
   if (!container) return;
@@ -1077,6 +1196,11 @@ async function renderInteractiveTree() {
     const p = data.person;
     const fam = data.family || {};
 
+    const focusPill = document.getElementById('tree-toolbar-focus-pill');
+    if (focusPill) {
+      focusPill.textContent = p.name || '';
+    }
+
     let pGrandParents = { ff: null, fm: null, mf: null, mm: null };
     
     if (fam.father && fam.father.id) {
@@ -1100,6 +1224,18 @@ async function renderInteractiveTree() {
       } catch(e){}
     }
 
+    const uniqById = (arr) => {
+      const seen = new Set();
+      return (arr || []).filter(item => {
+        if (!item || !item.id || seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+    };
+    const spouses = uniqById(fam.spouse);
+    const children = uniqById(fam.children);
+    const siblings = uniqById(fam.siblings);
+
     function renderNode(person, role, isFocus = false, addCfg = null) {
       if (!person) {
         if (addCfg && addCfg.targetId && addCfg.relType) {
@@ -1107,40 +1243,42 @@ async function renderInteractiveTree() {
           const safeTName = escapeHtmlSafe(addCfg.targetName || '');
           const safeRole = escapeHtmlSafe(role);
           return `
-            <button type="button" class="tree-add-slot-btn" title="Smelltu til að bæta við ${safeRole}" onclick="openAddRelationModal('${addCfg.relType}', '${safeTid}', '${safeTName}')">
-              + ${safeRole}
+            <button type="button" class="st-add-slot" title="Smelltu til að bæta við ${safeRole}" onclick="openAddRelationModal('${addCfg.relType}', '${safeTid}', '${safeTName}')">
+              <span>+ ${safeRole}</span>
             </button>
           `;
         }
         return `
-          <div style="width:138px;padding:0.45rem 0.5rem;border-radius:6px;border:1px dashed rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);text-align:center;color:var(--text-muted);font-size:0.68rem;">
-            <em>Óþekkt(ur) ${role}</em>
+          <div class="st-node st-node-empty">
+            <em>Óþekkt(ur) ${escapeHtmlSafe(role)}</em>
           </div>
         `;
       }
       const pName = escapeHtmlSafe(person.name || 'Óþekkt nafn');
-      const bYear = person.birth_year ? `f. ${person.birth_year}` : '';
-      const dYear = person.death_year ? `d. ${person.death_year}` : '';
-      const dates = [bYear, dYear].filter(Boolean).join(' – ');
+      const dates = formatLifespanCompact(person);
+      const bPlace = person.birth_place ? escapeHtmlSafe(String(person.birth_place).split(',')[0].trim()) : '';
       const avatarUrl = getDisplayAvatarSrc(person.avatar_url || '');
-      
-      const borderColor = isFocus ? 'var(--accent-gold)' : 'rgba(255,255,255,0.15)';
-      const bg = isFocus ? 'linear-gradient(135deg, rgba(184,134,11,0.25) 0%, rgba(20,24,30,0.95) 100%)' : 'rgba(20,24,30,0.85)';
-      const boxShadow = isFocus ? '0 0 12px rgba(184,134,11,0.4), 0 3px 8px rgba(0,0,0,0.6)' : '0 2px 6px rgba(0,0,0,0.4)';
+      const initials = escapeHtmlSafe(getInitials(person.name));
+      const sexCls = isFocus ? 'st-focus' : getSexClass(person);
+      const descBadge = person.descendant_count ? `<span class="st-desc-badge" title="${person.descendant_count} afkomendur">🌿 ${person.descendant_count}</span>` : '';
 
       return `
-        <div onclick="selectPerson('${person.id}')" style="width:145px;padding:0.45rem 0.55rem;border-radius:8px;border:1.5px solid ${borderColor};background:${bg};box-shadow:${boxShadow};cursor:pointer;transition:all 0.15s ease;position:relative;" onmouseover="this.style.transform='translateY(-2px)';this.style.borderColor='var(--accent-gold)'" onmouseout="this.style.transform='none';this.style.borderColor='${borderColor}'">
+        <div class="st-node ${sexCls}" onclick="selectPerson('${escapeHtmlSafe(person.id)}')">
           ${isFocus ? `
-            <span style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:var(--accent-gold);color:#000;font-size:0.58rem;font-weight:bold;padding:1px 6px;border-radius:8px;text-transform:uppercase;letter-spacing:0.3px;">Valin</span>
-            <button type="button" onclick="event.stopPropagation(); openEditPersonModal()" title="Breyta upplýsingum" style="position:absolute;top:-9px;right:-8px;width:22px;height:22px;border-radius:50%;border:1px solid var(--accent-gold);background:#141820;color:var(--accent-gold);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-size:0.68rem;">✏️</button>
-          ` : ''}
-          <div style="display:flex;align-items:center;gap:0.4rem;text-align:left;">
-            <div style="width:30px;height:30px;min-width:30px;border-radius:50%;overflow:hidden;border:1px solid ${isFocus ? 'var(--accent-gold)' : 'rgba(255,255,255,0.2)'};background:rgba(0,0,0,0.4);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
-              ${avatarUrl ? `<img src="${avatarUrl}" style="width:100%;height:100%;object-fit:cover;">` : '<i data-lucide="user" style="width:14px;height:14px;color:var(--text-muted);"></i>'}
+            <span class="st-focus-tag">Valin</span>
+            <button type="button" class="st-focus-edit-btn" onclick="event.stopPropagation(); openEditPersonModal()" title="Breyta upplýsingum">✏️</button>
+          ` : `<span class="st-role-tag">${escapeHtmlSafe(role)}</span>`}
+          <div class="st-node-inner">
+            <div class="st-avatar ${sexCls}">
+              ${avatarUrl ? `<img src="${avatarUrl}" alt="" loading="lazy">` : `<span class="st-initials">${initials}</span>`}
             </div>
-            <div style="overflow:hidden;flex-grow:1;min-width:0;">
-              <div style="font-weight:600;font-size:0.75rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${pName}">${pName}</div>
-              <div style="font-size:0.65rem;color:var(--text-secondary);margin-top:1px;">${dates || role}</div>
+            <div class="st-node-meta">
+              <div class="st-node-name" title="${pName}">${pName}</div>
+              <div class="st-node-sub">
+                ${dates ? `<span class="st-dates">${dates}</span>` : ''}
+                ${bPlace ? `<span class="st-place" title="${bPlace}">${bPlace}</span>` : ''}
+                ${descBadge}
+              </div>
             </div>
           </div>
         </div>
@@ -1150,183 +1288,201 @@ async function renderInteractiveTree() {
     function renderMobileCard(person, role, isFocus = false) {
       if (!person) return '';
       const pName = escapeHtmlSafe(person.name || 'Óþekkt');
-      const bYear = person.birth_year ? `f. ${person.birth_year}` : '';
-      const dYear = person.death_year ? `d. ${person.death_year}` : '';
-      const dates = [bYear, dYear].filter(Boolean).join(' – ');
+      const dates = formatLifespanCompact(person);
+      const bPlace = person.birth_place ? escapeHtmlSafe(String(person.birth_place).split(',')[0].trim()) : '';
       const avatarUrl = getDisplayAvatarSrc(person.avatar_url || '');
+      const initials = escapeHtmlSafe(getInitials(person.name));
+      const sexCls = isFocus ? 'st-focus' : getSexClass(person);
 
       return `
-        <div class="mobile-tree-card ${isFocus ? 'focus' : ''}" onclick="${isFocus ? 'openEditPersonModal()' : `selectPerson('${person.id}')`}">
-          <div style="width:38px;height:38px;border-radius:50%;overflow:hidden;border:1.5px solid ${isFocus ? 'var(--accent-gold)' : 'rgba(255,255,255,0.2)'};background:rgba(0,0,0,0.4);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
-            ${avatarUrl ? `<img src="${avatarUrl}" style="width:100%;height:100%;object-fit:cover;">` : '<i data-lucide="user" style="width:18px;height:18px;color:var(--text-muted);"></i>'}
+        <div class="st-m-card ${sexCls} ${isFocus ? 'focus' : ''}" onclick="${isFocus ? 'openEditPersonModal()' : `selectPerson('${escapeHtmlSafe(person.id)}')`}">
+          <div class="st-avatar st-avatar-md ${sexCls}">
+            ${avatarUrl ? `<img src="${avatarUrl}" alt="" loading="lazy">` : `<span class="st-initials">${initials}</span>`}
           </div>
-          <div style="flex-grow:1;overflow:hidden;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
-              <span style="font-weight:600;font-size:0.88rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pName}</span>
-              ${role ? `<span style="font-size:0.68rem;color:var(--accent-gold);background:rgba(184,134,11,0.15);padding:1px 6px;border-radius:4px;flex-shrink:0;">${role}</span>` : ''}
+          <div class="st-m-card-body">
+            <div class="st-m-card-top">
+              <span class="st-m-card-name">${pName}</span>
+              ${role ? `<span class="st-m-role-pill">${escapeHtmlSafe(role)}</span>` : ''}
             </div>
-            <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">${dates}</div>
+            <div class="st-m-card-sub">
+              ${dates ? `<span>${dates}</span>` : ''}
+              ${bPlace ? `<span>• ${bPlace}</span>` : ''}
+              ${person.descendant_count ? `<span class="st-desc-badge">🌿 ${person.descendant_count}</span>` : ''}
+            </div>
           </div>
-          ${isFocus ? '<span style="font-size:0.72rem;color:var(--accent-gold);font-weight:600;flex-shrink:0;">✏️ Breyta</span>' : '<i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--accent-gold);flex-shrink:0;"></i>'}
+          ${isFocus ? '<span class="st-m-edit-pill">✏️</span>' : '<i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--accent-gold);flex-shrink:0;"></i>'}
         </div>
       `;
     }
 
-    // 1. DESKTOP 2D GRAPH (Compact & Perfectly Fitting Vertical Flow)
+    const gpOpenAttr = treeViewState.compactBranches ? '' : 'open';
+    const sibOpenAttr = treeViewState.compactBranches ? '' : 'open';
+    const gpCount = [pGrandParents.ff, pGrandParents.fm, pGrandParents.mf, pGrandParents.mm].filter(Boolean).length;
+
+    // 1. DESKTOP / 2D PEDIGREE TREE (Zoomable, Collapsible Branches, Gold Spine Connectors)
     let desktopHtml = `
-      <div class="tree-container-desktop" style="flex-direction:column;align-items:center;gap:0.8rem;width:100%;padding:0.5rem 0;">
+      <div class="tree-container-desktop st-zoom-stage">
         
-        <!-- Afar og Ömmur -->
-        <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;">
-          <div style="font-size:0.68rem;font-weight:bold;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">👵👴 Afar & Ömmur</div>
-          <div style="display:flex;justify-content:space-around;width:100%;gap:0.6rem;">
-            <div style="display:flex;gap:0.4rem;">
+        <!-- Generation -2: Afar & Ömmur (Collapsible) -->
+        <details class="st-branch-group" data-secondary-branch="true" ${gpOpenAttr}>
+          <summary class="st-branch-summary">
+            <span class="st-branch-label">👵👴 Afar & Ömmur <span class="st-count-pill">${gpCount}/4</span></span>
+          </summary>
+          <div class="st-gp-grid">
+            <div class="st-couple-box">
               ${renderNode(pGrandParents.ff, 'Föðurafi', false, fam.father ? { targetId: fam.father.id, targetName: fam.father.name, relType: 'father' } : null)}
               ${renderNode(pGrandParents.fm, 'Föðuramma', false, fam.father ? { targetId: fam.father.id, targetName: fam.father.name, relType: 'mother' } : null)}
             </div>
-            <div style="display:flex;gap:0.4rem;">
+            <div class="st-couple-box">
               ${renderNode(pGrandParents.mf, 'Móðurafi', false, fam.mother ? { targetId: fam.mother.id, targetName: fam.mother.name, relType: 'father' } : null)}
               ${renderNode(pGrandParents.mm, 'Móðuramma', false, fam.mother ? { targetId: fam.mother.id, targetName: fam.mother.name, relType: 'mother' } : null)}
             </div>
           </div>
-        </div>
+          <div class="st-connector-fork">
+            <div class="st-fork-leg left"></div>
+            <div class="st-fork-leg right"></div>
+          </div>
+        </details>
 
-        <div style="width:50%;height:1.5px;background:rgba(184,134,11,0.25);position:relative;">
-          <div style="position:absolute;left:25%;top:-6px;bottom:-6px;width:1.5px;background:rgba(184,134,11,0.25);"></div>
-          <div style="position:absolute;right:25%;top:-6px;bottom:-6px;width:1.5px;background:rgba(184,134,11,0.25);"></div>
-        </div>
-
-        <!-- Foreldrar -->
-        <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;">
-          <div style="font-size:0.68rem;font-weight:bold;color:var(--accent-gold);text-transform:uppercase;letter-spacing:0.5px;">👨‍👩‍👦 Foreldrar</div>
-          <div style="display:flex;justify-content:center;gap:1.5rem;">
+        <!-- Generation -1: Foreldrar -->
+        <div class="st-gen-block">
+          <div class="st-gen-title st-gen-gold">👨‍👩‍👦 Foreldrar</div>
+          <div class="st-parents-row">
             ${renderNode(fam.father, 'Faðir', false, { targetId: p.id, targetName: p.name, relType: 'father' })}
+            <div class="st-couple-bridge"></div>
             ${renderNode(fam.mother, 'Móðir', false, { targetId: p.id, targetName: p.name, relType: 'mother' })}
           </div>
         </div>
 
-        <div style="width:1.5px;height:14px;background:var(--accent-gold);"></div>
+        <div class="st-connector-stem gold"></div>
 
-        <!-- Valin persóna & Maki -->
-        <div style="display:flex;flex-direction:column;align-items:center;gap:0.3rem;">
-          <div style="display:flex;align-items:center;gap:0.8rem;flex-wrap:wrap;justify-content:center;background:rgba(184,134,11,0.08);padding:0.5rem 0.8rem;border-radius:10px;border:1px solid rgba(184,134,11,0.25);">
-            ${renderNode(p, 'Valin persóna', true)}
-            ${(fam.spouse && fam.spouse.length > 0) ? `
-              <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
-                <span style="font-size:1rem;" title="Maki">💍</span>
-                <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                  ${fam.spouse.map(s => renderNode(s, 'Maki')).join('')}
-                </div>
-                <button type="button" class="tree-quick-pill" title="Bæta við maka" onclick="openAddRelationModal('spouse')">+ Maki</button>
+        <!-- Generation 0: Focus Person & Spouses -->
+        <div class="st-focus-stage">
+          ${renderNode(p, 'Valin persóna', true)}
+          ${spouses.length > 0 ? `
+            <div class="st-spouse-cluster">
+              <span class="st-ring-badge" title="Maki">💍</span>
+              <div class="st-spouse-cards">
+                ${spouses.map(s => renderNode(s, 'Maki')).join('')}
               </div>
-            ` : `
-              <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">💍 + Maki</button>
-            `}
-          </div>
+              <button type="button" class="tree-quick-pill" title="Bæta við maka" onclick="openAddRelationModal('spouse')">+ Maki</button>
+            </div>
+          ` : `
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">💍 + Maki</button>
+          `}
         </div>
 
-        <!-- Systkini -->
-        <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;margin-top:-0.1rem;">
-          <div style="display:flex;align-items:center;gap:0.5rem;">
-            <span style="font-size:0.68rem;font-weight:bold;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">👫 Systkini (${(fam.siblings || []).length})</span>
-            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('sibling')">+ Systkini</button>
-          </div>
-          ${(fam.siblings && fam.siblings.length > 0) ? `
-            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.4rem;max-width:850px;">
-              ${fam.siblings.map(s => renderNode(s, 'Systkini')).join('')}
+        <!-- Generation +1: Children (Collapsible) -->
+        <div class="st-connector-stem ${children.length > 0 ? 'gold' : ''}"></div>
+        <details class="st-branch-group" open>
+          <summary class="st-branch-summary">
+            <span class="st-branch-label st-gen-gold">👶 Börn & Afkomendur <span class="st-count-pill">${children.length}</span></span>
+            <button type="button" class="tree-quick-pill" onclick="event.stopPropagation(); openAddRelationModal('child')">+ Barn</button>
+          </summary>
+          ${children.length > 0 ? `
+            <div class="st-cards-wrap">
+              ${children.map(c => renderNode(c, 'Barn')).join('')}
             </div>
-          ` : ''}
-        </div>
+          ` : '<div class="st-empty-hint">Engin börn skráð í þessari grein.</div>'}
+        </details>
 
-        <!-- Börn -->
-        <div style="width:1.5px;height:14px;background:var(--accent-gold);"></div>
-        <div style="display:flex;flex-direction:column;align-items:center;gap:0.3rem;width:100%;">
-          <div style="display:flex;align-items:center;gap:0.5rem;">
-            <span style="font-size:0.68rem;font-weight:bold;color:var(--accent-gold);text-transform:uppercase;letter-spacing:0.5px;">👶 Börn & Afkomendur (${(fam.children || []).length})</span>
-            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('child')">+ Barn</button>
-          </div>
-          ${(fam.children && fam.children.length > 0) ? `
-            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.5rem;max-width:850px;">
-              ${fam.children.map(c => renderNode(c, 'Barn')).join('')}
+        <!-- Generation 0: Siblings (Collapsible) -->
+        <details class="st-branch-group" data-secondary-branch="true" ${sibOpenAttr}>
+          <summary class="st-branch-summary">
+            <span class="st-branch-label">👫 Systkini <span class="st-count-pill">${siblings.length}</span></span>
+            <button type="button" class="tree-quick-pill" onclick="event.stopPropagation(); openAddRelationModal('sibling')">+ Systkini</button>
+          </summary>
+          ${siblings.length > 0 ? `
+            <div class="st-cards-wrap">
+              ${siblings.map(s => renderNode(s, 'Systkini')).join('')}
             </div>
-          ` : '<div style="color:var(--text-muted);font-size:0.7rem;">Engin börn skráð í þessari grein.</div>'}
-        </div>
+          ` : '<div class="st-empty-hint">Engin systkini skráð.</div>'}
+        </details>
       </div>
     `;
 
-    // 2. MOBILE CARD FLOW (Responsive Vertical Flow for Phones)
-    const grandList = [pGrandParents.ff, pGrandParents.fm, pGrandParents.mf, pGrandParents.mm].filter(Boolean);
+    // 2. MOBILE FLOW (Collapsible Generation Sections with Polished Cards)
+    const grandList = [
+      pGrandParents.ff ? { p: pGrandParents.ff, r: 'Föðurafi' } : null,
+      pGrandParents.fm ? { p: pGrandParents.fm, r: 'Föðuramma' } : null,
+      pGrandParents.mf ? { p: pGrandParents.mf, r: 'Móðurafi' } : null,
+      pGrandParents.mm ? { p: pGrandParents.mm, r: 'Móðuramma' } : null
+    ].filter(Boolean);
 
     let mobileHtml = `
       <div class="tree-container-mobile">
-        
         <!-- Focus Person -->
-        <div class="mobile-tree-section" style="border-color:var(--accent-gold);background:rgba(184,134,11,0.06);">
-          <div class="mobile-tree-header" style="justify-content:space-between;">
-            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="user-check" style="width:14px;height:14px;"></i> Valin persóna</span>
+        <div class="st-m-section st-m-focus-box">
+          <div class="st-m-header">
+            <span class="st-m-title"><i data-lucide="user-check" style="width:14px;height:14px;"></i> Valin persóna</span>
             <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">+ Ættingi</button>
           </div>
-          <div class="mobile-tree-cards">
-            ${renderMobileCard(p, 'Aðalpersóna', true)}
+          <div class="st-m-cards">
+            ${renderMobileCard(p, 'Valin', true)}
           </div>
         </div>
 
-        <!-- Foreldrar (always shown so missing parents can be tapped directly) -->
-        <div class="mobile-tree-section">
-          <div class="mobile-tree-header"><i data-lucide="users" style="width:14px;height:14px;"></i> Foreldrar</div>
-          <div class="mobile-tree-cards">
+        <!-- Foreldrar -->
+        <details class="st-m-section" open>
+          <summary class="st-m-header">
+            <span class="st-m-title"><i data-lucide="users" style="width:14px;height:14px;"></i> Foreldrar</span>
+          </summary>
+          <div class="st-m-cards">
             ${fam.father ? renderMobileCard(fam.father, 'Faðir') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('father')">+ Bæta við föður</button>`}
             ${fam.mother ? renderMobileCard(fam.mother, 'Móðir') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('mother')">+ Bæta við móður</button>`}
           </div>
-        </div>
+        </details>
 
         <!-- Makar -->
-        <div class="mobile-tree-section">
-          <div class="mobile-tree-header" style="justify-content:space-between;">
-            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="heart" style="width:14px;height:14px;"></i> Maki (${(fam.spouse || []).length})</span>
-            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">+ Maki</button>
+        <details class="st-m-section" open>
+          <summary class="st-m-header">
+            <span class="st-m-title"><i data-lucide="heart" style="width:14px;height:14px;"></i> Maki <span class="st-count-pill">${spouses.length}</span></span>
+            <button type="button" class="tree-quick-pill" onclick="event.stopPropagation(); openAddRelationModal('spouse')">+ Maki</button>
+          </summary>
+          <div class="st-m-cards">
+            ${spouses.length > 0 ? spouses.map(s => renderMobileCard(s, 'Maki')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('spouse')">💍 + Bæta við maka</button>`}
           </div>
-          <div class="mobile-tree-cards">
-            ${(fam.spouse && fam.spouse.length > 0) ? fam.spouse.map(s => renderMobileCard(s, 'Maki')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('spouse')">💍 + Bæta við maka</button>`}
-          </div>
-        </div>
+        </details>
 
-        <!-- Börn & Afkomendur -->
-        <div class="mobile-tree-section">
-          <div class="mobile-tree-header" style="justify-content:space-between;">
-            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="baby" style="width:14px;height:14px;"></i> Börn (${(fam.children || []).length})</span>
-            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('child')">+ Barn</button>
+        <!-- Börn -->
+        <details class="st-m-section" open>
+          <summary class="st-m-header">
+            <span class="st-m-title"><i data-lucide="baby" style="width:14px;height:14px;"></i> Börn <span class="st-count-pill">${children.length}</span></span>
+            <button type="button" class="tree-quick-pill" onclick="event.stopPropagation(); openAddRelationModal('child')">+ Barn</button>
+          </summary>
+          <div class="st-m-cards">
+            ${children.length > 0 ? children.map(c => renderMobileCard(c, 'Barn')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('child')">👶 + Bæta við barni</button>`}
           </div>
-          <div class="mobile-tree-cards">
-            ${(fam.children && fam.children.length > 0) ? fam.children.map(c => renderMobileCard(c, 'Barn')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('child')">👶 + Bæta við barni</button>`}
-          </div>
-        </div>
+        </details>
 
         <!-- Systkini -->
-        <div class="mobile-tree-section">
-          <div class="mobile-tree-header" style="justify-content:space-between;">
-            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="user-plus" style="width:14px;height:14px;"></i> Systkini (${(fam.siblings || []).length})</span>
-            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('sibling')">+ Systkini</button>
+        <details class="st-m-section" data-secondary-branch="true" ${sibOpenAttr}>
+          <summary class="st-m-header">
+            <span class="st-m-title"><i data-lucide="user-plus" style="width:14px;height:14px;"></i> Systkini <span class="st-count-pill">${siblings.length}</span></span>
+            <button type="button" class="tree-quick-pill" onclick="event.stopPropagation(); openAddRelationModal('sibling')">+ Systkini</button>
+          </summary>
+          <div class="st-m-cards">
+            ${siblings.length > 0 ? siblings.map(s => renderMobileCard(s, 'Systkini')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('sibling')">+ Bæta við systkini</button>`}
           </div>
-          <div class="mobile-tree-cards">
-            ${(fam.siblings && fam.siblings.length > 0) ? fam.siblings.map(s => renderMobileCard(s, 'Systkini')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('sibling')">+ Bæta við systkini</button>`}
-          </div>
-        </div>
+        </details>
 
-        <!-- Afar og Ömmur -->
+        <!-- Afar & Ömmur -->
         ${grandList.length > 0 ? `
-          <div class="mobile-tree-section">
-            <div class="mobile-tree-header"><i data-lucide="history" style="width:14px;height:14px;"></i> Afar & Ömmur (${grandList.length})</div>
-            <div class="mobile-tree-cards">
-              ${grandList.map(g => renderMobileCard(g, 'Afi/Amma')).join('')}
+          <details class="st-m-section" data-secondary-branch="true" ${gpOpenAttr}>
+            <summary class="st-m-header">
+              <span class="st-m-title"><i data-lucide="history" style="width:14px;height:14px;"></i> Afar & Ömmur <span class="st-count-pill">${grandList.length}</span></span>
+            </summary>
+            <div class="st-m-cards">
+              ${grandList.map(g => renderMobileCard(g.p, g.r)).join('')}
             </div>
-          </div>
+          </details>
         ` : ''}
-
       </div>
     `;
 
     container.innerHTML = desktopHtml + mobileHtml;
+    container.classList.toggle('force-2d-tree', treeViewState.mobile2D);
+    applyTreeZoomTransform();
     try { if (window.lucide) lucide.createIcons(); } catch(e) {}
 
   } catch(err) {
@@ -1342,14 +1498,13 @@ async function renderInteractiveTree() {
 
 function toggleSidebarCollapse() {
   const sidebar = document.getElementById('app-sidebar');
-  const btn = document.getElementById('btn-toggle-sidebar');
   const icon = document.getElementById('sidebar-toggle-icon');
   const text = document.getElementById('sidebar-toggle-text');
   
   if (!sidebar) return;
   const isCollapsed = sidebar.classList.toggle('collapsed');
   
-  if (text) text.textContent = isCollapsed ? 'Sýna stiku' : 'Fela stiku';
+  if (text) text.textContent = isCollapsed ? 'Sýna lista' : 'Listi';
   if (icon) {
     icon.setAttribute('data-lucide', isCollapsed ? 'panel-left-open' : 'panel-left-close');
     try { if (window.lucide) lucide.createIcons(); } catch(e){}
@@ -1357,18 +1512,32 @@ function toggleSidebarCollapse() {
 }
 window.toggleSidebarCollapse = toggleSidebarCollapse;
 
-function toggleMaximizeTree() {
+function toggleMaximizeTree(forceState) {
+  const card = document.getElementById('interactive-tree-card');
   const grid = document.getElementById('person-workspace-view');
-  const btn = document.getElementById('btn-maximize-tree');
   const icon = document.getElementById('maximize-tree-icon');
   const text = document.getElementById('maximize-tree-text');
-  
-  if (!grid) return;
-  const isMaximized = grid.classList.toggle('maximize-tree');
-  
-  if (text) text.textContent = isMaximized ? 'Sýna prófíl' : 'Stækka tré (Fullskjár)';
+  if (!card) return;
+
+  const next = typeof forceState === 'boolean' ? forceState : !treeViewState.fullView;
+  treeViewState.fullView = next;
+
+  if (next && treeViewState.collapsed) {
+    treeViewState.collapsed = false;
+    card.classList.remove('tree-collapsed');
+    const cTxt = document.getElementById('collapse-tree-text');
+    const cIcon = document.getElementById('collapse-tree-icon');
+    if (cTxt) cTxt.textContent = 'Fela';
+    if (cIcon) cIcon.setAttribute('data-lucide', 'chevron-up');
+  }
+
+  card.classList.toggle('tree-fullview', next);
+  document.body.classList.toggle('tree-fullview-open', next);
+  if (grid) grid.classList.toggle('maximize-tree', next);
+
+  if (text) text.textContent = next ? 'Loka' : 'Fullskjár';
   if (icon) {
-    icon.setAttribute('data-lucide', isMaximized ? 'minimize-2' : 'maximize-2');
+    icon.setAttribute('data-lucide', next ? 'minimize-2' : 'maximize-2');
     try { if (window.lucide) lucide.createIcons(); } catch(e){}
   }
 }
