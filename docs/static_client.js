@@ -178,6 +178,20 @@ function applyCloudState(data, cloudState) {
       }
     } else if (op.op === 'delete_source' && op.source_id) {
       data.sources = data.sources.filter(s => String(s.id) !== String(op.source_id));
+    } else if (op.op === 'request_ai_research' && op.person_id) {
+      data.ai_research_queue = data.ai_research_queue || {};
+      data.ai_research_queue[op.person_id] = {
+        person_id: op.person_id,
+        tree_id: op.tree_id || 'sigurjon',
+        name: op.name || '',
+        birth_year: op.birth_year || '',
+        requested_at: op.requested_at || new Date().toISOString(),
+        status: 'pending'
+      };
+    } else if (op.op === 'complete_ai_research' && op.person_id) {
+      if (data.ai_research_queue) {
+        delete data.ai_research_queue[op.person_id];
+      }
     }
   }
 
@@ -214,6 +228,20 @@ async function syncAvatarToCloud(personId, dataUrl) {
   }
   return false;
 }
+
+window.SAGA_IS_AI_QUEUED = function(personId) {
+  const cleanId = String(personId || '').replace(/@/g, '').trim();
+  if (!cleanId) return false;
+  if (STATIC_DATA && STATIC_DATA.ai_research_queue && STATIC_DATA.ai_research_queue[cleanId]) {
+    return true;
+  }
+  try {
+    const localQ = JSON.parse(localStorage.getItem('saga_ai_research_queue') || '{}');
+    return Boolean(localQ[cleanId]);
+  } catch (e) {
+    return false;
+  }
+};
 
 window.syncSagaFromCloudNow = async function() {
   const saved = localStorage.getItem('saga_auth_pass') || sessionStorage.getItem('saga_auth_pass');
@@ -1212,6 +1240,46 @@ window.fetch = async function(resource, init) {
           top_death_months,
           top_birth_days,
           top_death_days
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/run_scraper')) {
+        const personId = String(u.searchParams.get('id') || u.searchParams.get('person_id') || '').replace(/@/g, '').trim();
+        const details = getDetailsForPerson(personId);
+        const p = (details && details.person) || {};
+        const reqName = u.searchParams.get('name') || p.name || personId;
+        const reqBirth = u.searchParams.get('birth') || p.birth_year || '';
+        const reqTree = p.tree_id || 'sigurjon';
+        const requestedAt = new Date().toISOString();
+
+        const opPayload = {
+          op: 'request_ai_research',
+          person_id: personId,
+          tree_id: reqTree,
+          name: reqName,
+          birth_year: reqBirth,
+          requested_at: requestedAt
+        };
+
+        const cloudOk = await syncOpToCloud(opPayload);
+        data.ai_research_queue = data.ai_research_queue || {};
+        data.ai_research_queue[personId] = Object.assign({}, opPayload, { status: 'pending' });
+        try {
+          const localQ = JSON.parse(localStorage.getItem('saga_ai_research_queue') || '{}');
+          localQ[personId] = opPayload;
+          localStorage.setItem('saga_ai_research_queue', JSON.stringify(localQ));
+        } catch (e) {}
+
+        const msg = cloudOk
+          ? `☁️ „${reqName}“ komin(n) í AI rannsóknarbiðröð í skýinu fyrir p50!`
+          : `📋 „${reqName}“ vistuð staðbundið í AI biðröð (skorti skýjatengingu).`;
+
+        return new Response(JSON.stringify({
+          status: 'queued',
+          queued: true,
+          cloud_synced: cloudOk,
+          message: msg,
+          details: details || getDetailsForPerson(personId)
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 

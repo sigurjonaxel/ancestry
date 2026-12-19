@@ -114,24 +114,57 @@ def save_data_url_image(person_id: str, data_url: str) -> str:
     return f"images/cache/{filename}"
 
 
-def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False) -> None:
+def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False, queue_only: bool = False) -> None:
     vault_id = hashlib.sha256(f"saga-vault-v1:{password}".encode("utf-8")).hexdigest()
     token = get_firebase_access_token()
     key_cache: dict = {}
 
     raw_ops = fs_list_docs(token, f"vaults/{vault_id}/ops")
     raw_ops.sort(key=lambda d: d.get("ts", 0))
+
+    pending_queue: dict[str, dict] = {}
+    decrypted_ops: list[dict] = []
+    for d in raw_ops:
+        op = decrypt_doc(d, password, key_cache)
+        if not op:
+            continue
+        decrypted_ops.append(op)
+        kind = op.get("op")
+        if kind == "request_ai_research" and op.get("person_id"):
+            pending_queue[op["person_id"]] = op
+        elif kind == "complete_ai_research" and op.get("person_id"):
+            pending_queue.pop(op["person_id"], None)
+
+    if queue_only:
+        if not pending_queue:
+            print("📋 Engar óafgreiddar AI rannsóknarbeiðnir í skýinu.")
+        else:
+            print(f"📋 {len(pending_queue)} óafgreidd(ar) AI rannsóknarbeiðni(r) í skýinu:")
+            for pid, item in pending_queue.items():
+                print(f"  - [{item.get('tree_id', 'sigurjon')}] {item.get('name', pid)} (f. {item.get('birth_year') or '?'}) | ID: {pid} | Óskað: {item.get('requested_at', '')}")
+        return
+
     raw_avatars = fs_list_docs(token, f"vaults/{vault_id}/avatars")
 
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
 
+    c.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_research_queue (
+            person_id TEXT PRIMARY KEY,
+            tree_id TEXT,
+            name TEXT,
+            birth_year TEXT,
+            requested_at TEXT,
+            status TEXT DEFAULT 'pending'
+        )
+        """
+    )
+
     applied_ops = 0
-    for d in raw_ops:
-        op = decrypt_doc(d, password, key_cache)
-        if not op:
-            continue
+    for op in decrypted_ops:
         kind = op.get("op")
         if kind == "create_person":
             p = op.get("person") or {}
@@ -244,6 +277,22 @@ def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False) ->
             if sid:
                 c.execute("DELETE FROM sources WHERE id = ?", (sid,))
                 applied_ops += 1
+        elif kind == "request_ai_research":
+            pid = op.get("person_id")
+            if pid:
+                c.execute(
+                    """
+                    INSERT OR REPLACE INTO ai_research_queue (person_id, tree_id, name, birth_year, requested_at, status)
+                    VALUES (?, ?, ?, ?, ?, 'pending')
+                    """,
+                    (pid, op.get("tree_id") or "sigurjon", op.get("name") or "", op.get("birth_year") or "", op.get("requested_at") or ""),
+                )
+                applied_ops += 1
+        elif kind == "complete_ai_research":
+            pid = op.get("person_id")
+            if pid:
+                c.execute("UPDATE ai_research_queue SET status = 'done' WHERE person_id = ?", (pid,))
+                applied_ops += 1
 
     applied_avatars = 0
     for d in raw_avatars:
@@ -260,6 +309,10 @@ def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False) ->
     conn.commit()
     conn.close()
     print(f"☁️ Synced from Saga Cloud ({PROJECT_ID}): {applied_ops} ops, {applied_avatars} avatars merged into ancestry.db.")
+    if pending_queue:
+        print(f"📋 Óafgreiddar AI rannsóknarbeiðnir ({len(pending_queue)}):")
+        for pid, item in pending_queue.items():
+            print(f"  - [{item.get('tree_id', 'sigurjon')}] {item.get('name', pid)} (f. {item.get('birth_year') or '?'}) | ID: {pid}")
 
     if rebuild:
         from build_encrypted_bundle import build_and_encrypt
@@ -268,4 +321,5 @@ def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False) ->
 
 if __name__ == "__main__":
     do_rebuild = "--rebuild" in sys.argv
-    sync_cloud_to_db(rebuild=do_rebuild)
+    do_queue = "--queue" in sys.argv
+    sync_cloud_to_db(rebuild=do_rebuild, queue_only=do_queue)

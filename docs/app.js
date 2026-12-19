@@ -542,6 +542,21 @@ function renderPersonProfile(details) {
     }
   }
 
+  const aiBtn = document.getElementById('btn-run-ai-research');
+  if (aiBtn && typeof window.SAGA_IS_AI_QUEUED === 'function') {
+    if (window.SAGA_IS_AI_QUEUED(p.id)) {
+      aiBtn.innerHTML = '<i data-lucide="check-circle" style="width: 16px; height: 16px;"></i> ✓ Í AI rannsóknarbiðröð (p50)';
+      aiBtn.style.background = 'rgba(72, 187, 120, 0.2)';
+      aiBtn.style.color = '#9ae6b4';
+      aiBtn.style.borderColor = 'rgba(72, 187, 120, 0.5)';
+    } else {
+      aiBtn.innerHTML = '<i data-lucide="sparkles" style="width: 16px; height: 16px;"></i> ☁️ Óska eftir AI leit (p50)';
+      aiBtn.style.background = 'var(--accent-gold)';
+      aiBtn.style.color = 'black';
+      aiBtn.style.borderColor = 'var(--accent-gold)';
+    }
+  }
+
   // Also populate Tab 2: Biography & Format
   const formattedBioTextarea = document.getElementById('formatted-bio-text');
   if (formattedBioTextarea && p.notes) {
@@ -894,25 +909,36 @@ window.runAIResearch = async function() {
   const btn = document.getElementById('btn-run-ai-research');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader-2" class="spin"></i> Leitar með Google AI...';
-    lucide.createIcons();
+    btn.innerHTML = '<i data-lucide="loader-2" class="spin"></i> Sendir beiðni í skýið...';
+    try { lucide.createIcons(); } catch (e) {}
   }
 
+  let wasQueued = false;
   try {
     const res = await fetch(`/api/run_scraper?id=${p.id}&name=${encodeURIComponent(p.name)}&birth=${p.birth_year || ''}`);
     if (!res.ok) throw new Error("Villa við leit.");
     const data = await res.json();
-    state.personDetails = data.details;
-    renderPersonProfile(data.details);
-    showToast("Google AI leit lokið og uppfært!");
+    wasQueued = Boolean(data.queued);
+    if (data.details) {
+      state.personDetails = data.details;
+      renderPersonProfile(data.details);
+    }
+    showToast(data.message || "Google AI leit lokið og uppfært!");
   } catch (err) {
     console.error("AI Research Error:", err);
     showToast("Villa kom upp við AI leit: " + err.message);
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i data-lucide="sparkles"></i> Keyra Google AI leit';
-      lucide.createIcons();
+      if (wasQueued || (typeof window.SAGA_IS_AI_QUEUED === 'function' && window.SAGA_IS_AI_QUEUED(p.id))) {
+        btn.innerHTML = '<i data-lucide="check-circle" style="width: 16px; height: 16px;"></i> ✓ Í AI rannsóknarbiðröð (p50)';
+        btn.style.background = 'rgba(72, 187, 120, 0.2)';
+        btn.style.color = '#9ae6b4';
+        btn.style.borderColor = 'rgba(72, 187, 120, 0.5)';
+      } else {
+        btn.innerHTML = '<i data-lucide="sparkles" style="width: 16px; height: 16px;"></i> ☁️ Óska eftir AI leit (p50)';
+      }
+      try { lucide.createIcons(); } catch (e) {}
     }
   }
 };
