@@ -1032,6 +1032,84 @@ window.fetch = async function(resource, init) {
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
+      if (path.endsWith('/api/generate_bio')) {
+        const personId = String(u.searchParams.get('person_id') || u.searchParams.get('id') || '').replace(/@/g, '').trim();
+        const details = getDetailsForPerson(personId);
+        if (!details || !details.person) {
+          return new Response(JSON.stringify({ error: 'Einstaklingur fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+        const p = details.person;
+        const fam = details.family || {};
+        const sources = details.sources || [];
+
+        // Preserve any existing Section 2 rich biography text
+        let existingSec2 = '';
+        const oldNotes = String(p.notes || '');
+        const mSec2 = oldNotes.match(/## 2\.[^\n]*\n([\s\S]*?)(?=\n## 3|\s*$)/);
+        if (mSec2 && mSec2[1] && mSec2[1].trim()) {
+          existingSec2 = mSec2[1].trim();
+        } else if (oldNotes.trim() && !oldNotes.includes('## 1.')) {
+          existingSec2 = oldNotes.trim();
+        }
+
+        const bStr = [p.birth_date || p.birth_year, p.birth_place].filter(Boolean).join(', ');
+        const dStr = [p.death_date || p.death_year, p.death_place].filter(Boolean).join(', ');
+        const lines = [`# ${p.name || 'Óþekkt nafn'}`, '', '## 1. Yfirlit & Fjölskylda'];
+        const lifeBits = [];
+        if (bStr) lifeBits.push(`f. ${bStr}`);
+        if (dStr) lifeBits.push(`d. ${dStr}`);
+        lines.push(`- **Grunnupplýsingar:** ${p.name || ''}${lifeBits.length ? ' (' + lifeBits.join(' — ') + ')' : ''}`);
+        if (fam.father || fam.mother) {
+          const pars = [fam.father ? fam.father.name : null, fam.mother ? fam.mother.name : null].filter(Boolean);
+          lines.push(`- **Foreldrar:** ${pars.join(' og ')}`);
+        }
+        if (fam.spouse && fam.spouse.length > 0) {
+          const uniqSp = [...new Map(fam.spouse.map(s => [s.id, s])).values()];
+          lines.push(`- **Maki:** ${uniqSp.map(s => s.name).join(', ')}`);
+        }
+        if (fam.children && fam.children.length > 0) {
+          const uniqCh = [...new Map(fam.children.map(c => [c.id, c])).values()];
+          lines.push(`- **Börn (${uniqCh.length}):** ${uniqCh.map(c => c.birth_year ? `${c.name} (${c.birth_year})` : c.name).join(', ')}`);
+        }
+        if (fam.siblings && fam.siblings.length > 0) {
+          const uniqSib = [...new Map(fam.siblings.map(s => [s.id, s])).values()];
+          lines.push(`- **Systkini (${uniqSib.length}):** ${uniqSib.map(s => s.name).join(', ')}`);
+        }
+
+        lines.push('', '## 2. Lífshlaup, Menntun & Búseta');
+        if (existingSec2) {
+          lines.push(existingSec2);
+        } else if (sources.length > 0) {
+          sources.forEach(s => {
+            lines.push(`- **${s.title}**: ${s.snippet || ''}`.trim());
+          });
+        } else {
+          lines.push('- Engar frekari staðfestar heimildir skráðar ennþá.');
+        }
+
+        const timeline = [];
+        if (p.birth_date || p.birth_year) timeline.push(`- **${p.birth_date || p.birth_year}:** Fæðing${p.birth_place ? ` (${p.birth_place})` : ''}`);
+        if (p.death_date || p.death_year) timeline.push(`- **${p.death_date || p.death_year}:** Andlát${p.death_place ? ` (${p.death_place})` : ''}`);
+        if (timeline.length > 0) {
+          lines.push('', '## 3. Tímalína', ...timeline);
+        }
+
+        const newNotes = lines.join('\n');
+        p.notes = newNotes;
+        p.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+        const edits = loadLocalEdits();
+        if (edits.created_people[p.id]) {
+          edits.created_people[p.id].notes = newNotes;
+        } else {
+          edits.updated_people[p.id] = Object.assign(edits.updated_people[p.id] || {}, { notes: newNotes, updated_at: p.updated_at });
+        }
+        saveLocalEdits(edits);
+
+        const updatedDetails = getDetailsForPerson(p.id);
+        return new Response(JSON.stringify({ status: 'ok', details: updatedDetails }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       if (path.endsWith('/api/create_snapshot')) {
         const treeId = u.searchParams.get('tree_id') || 'loa';
         const tag = u.searchParams.get('tag') || 'snapshot';
