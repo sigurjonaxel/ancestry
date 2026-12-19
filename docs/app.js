@@ -1306,27 +1306,40 @@ async function renderInteractiveTree() {
     }
 
     let pGrandParents = { ff: null, fm: null, mf: null, mm: null };
-    
-    if (fam.father && fam.father.id) {
+    let pGreatGrandParents = { fff: null, ffm: null, fmf: null, fmm: null, mff: null, mfm: null, mmf: null, mmm: null };
+
+    async function fetchParentsOf(personObj) {
+      if (!personObj || !personObj.id) return { father: null, mother: null };
       try {
-        const fRes = await fetch(`/api/person?id=${fam.father.id}`);
-        if (fRes.ok) {
-          const fData = await fRes.json();
-          pGrandParents.ff = fData.family?.father || null;
-          pGrandParents.fm = fData.family?.mother || null;
+        const r = await fetch(`/api/person?id=${personObj.id}`);
+        if (r.ok) {
+          const d = await r.json();
+          return { father: d.family?.father || null, mother: d.family?.mother || null };
         }
-      } catch(e){}
+      } catch (e) {}
+      return { father: null, mother: null };
     }
-    if (fam.mother && fam.mother.id) {
-      try {
-        const mRes = await fetch(`/api/person?id=${fam.mother.id}`);
-        if (mRes.ok) {
-          const mData = await mRes.json();
-          pGrandParents.mf = mData.family?.father || null;
-          pGrandParents.mm = mData.family?.mother || null;
-        }
-      } catch(e){}
-    }
+
+    const [fPar, mPar] = await Promise.all([fetchParentsOf(fam.father), fetchParentsOf(fam.mother)]);
+    pGrandParents.ff = fPar.father;
+    pGrandParents.fm = fPar.mother;
+    pGrandParents.mf = mPar.father;
+    pGrandParents.mm = mPar.mother;
+
+    const [ffPar, fmPar, mfPar, mmPar] = await Promise.all([
+      fetchParentsOf(pGrandParents.ff),
+      fetchParentsOf(pGrandParents.fm),
+      fetchParentsOf(pGrandParents.mf),
+      fetchParentsOf(pGrandParents.mm)
+    ]);
+    pGreatGrandParents.fff = ffPar.father;
+    pGreatGrandParents.ffm = ffPar.mother;
+    pGreatGrandParents.fmf = fmPar.father;
+    pGreatGrandParents.fmm = fmPar.mother;
+    pGreatGrandParents.mff = mfPar.father;
+    pGreatGrandParents.mfm = mfPar.mother;
+    pGreatGrandParents.mmf = mmPar.father;
+    pGreatGrandParents.mmm = mmPar.mother;
 
     const uniqById = (arr) => {
       const seen = new Set();
@@ -1340,20 +1353,20 @@ async function renderInteractiveTree() {
     const children = uniqById(fam.children);
     const siblings = uniqById(fam.siblings);
 
-    function renderNode(person, role, isFocus = false, addCfg = null) {
+    function renderNode(person, role, isFocus = false, addCfg = null, compactSize = false) {
       if (!person) {
         if (addCfg && addCfg.targetId && addCfg.relType) {
           const safeTid = escapeHtmlSafe(addCfg.targetId);
           const safeTName = escapeHtmlSafe(addCfg.targetName || '');
           const safeRole = escapeHtmlSafe(role);
           return `
-            <button type="button" class="st-add-slot" title="Smelltu til að bæta við ${safeRole}" onclick="openAddRelationModal('${addCfg.relType}', '${safeTid}', '${safeTName}')">
+            <button type="button" class="st-add-slot ${compactSize ? 'st-node-sm' : ''}" title="Smelltu til að bæta við ${safeRole}" onclick="openAddRelationModal('${addCfg.relType}', '${safeTid}', '${safeTName}')">
               <span>+ ${safeRole}</span>
             </button>
           `;
         }
         return `
-          <div class="st-node st-node-empty">
+          <div class="st-node st-node-empty ${compactSize ? 'st-node-sm' : ''}">
             <em>Óþekkt(ur) ${escapeHtmlSafe(role)}</em>
           </div>
         `;
@@ -1367,7 +1380,7 @@ async function renderInteractiveTree() {
       const descBadge = person.descendant_count ? `<span class="st-desc-badge" title="${person.descendant_count} afkomendur">🌿 ${person.descendant_count}</span>` : '';
 
       return `
-        <div class="st-node ${sexCls}" onclick="selectPerson('${escapeHtmlSafe(person.id)}')">
+        <div class="st-node ${sexCls} ${compactSize ? 'st-node-sm' : ''}" onclick="selectPerson('${escapeHtmlSafe(person.id)}')">
           ${isFocus ? `
             <span class="st-focus-tag">Valin</span>
             <button type="button" class="st-focus-edit-btn" onclick="event.stopPropagation(); openEditPersonModal()" title="Breyta upplýsingum">✏️</button>
@@ -1422,10 +1435,52 @@ async function renderInteractiveTree() {
     const gpOpenAttr = treeViewState.compactBranches ? '' : 'open';
     const sibOpenAttr = treeViewState.compactBranches ? '' : 'open';
     const gpCount = [pGrandParents.ff, pGrandParents.fm, pGrandParents.mf, pGrandParents.mm].filter(Boolean).length;
+    const ggpList = [
+      pGreatGrandParents.fff ? { p: pGreatGrandParents.fff, r: 'Langafi (ff)' } : null,
+      pGreatGrandParents.ffm ? { p: pGreatGrandParents.ffm, r: 'Langamma (ff)' } : null,
+      pGreatGrandParents.fmf ? { p: pGreatGrandParents.fmf, r: 'Langafi (fm)' } : null,
+      pGreatGrandParents.fmm ? { p: pGreatGrandParents.fmm, r: 'Langamma (fm)' } : null,
+      pGreatGrandParents.mff ? { p: pGreatGrandParents.mff, r: 'Langafi (mf)' } : null,
+      pGreatGrandParents.mfm ? { p: pGreatGrandParents.mfm, r: 'Langamma (mf)' } : null,
+      pGreatGrandParents.mmf ? { p: pGreatGrandParents.mmf, r: 'Langafi (mm)' } : null,
+      pGreatGrandParents.mmm ? { p: pGreatGrandParents.mmm, r: 'Langamma (mm)' } : null
+    ].filter(Boolean);
+    const ggpCount = ggpList.length;
+    const ggpOpenAttr = (!treeViewState.compactBranches && (treeViewState.fullView || ggpCount > 0)) ? 'open' : '';
 
-    // 1. DESKTOP / 2D PEDIGREE TREE (Zoomable, Collapsible Branches, Gold Spine Connectors)
+    // 1. DESKTOP / 2D PEDIGREE TREE (4 Generations Up + Children + Siblings)
     let desktopHtml = `
       <div class="tree-container-desktop st-zoom-stage">
+
+        ${ggpCount > 0 ? `
+          <!-- Generation -3: Langafar & Langömmur (Collapsible) -->
+          <details class="st-branch-group st-ggp-group" data-secondary-branch="true" ${ggpOpenAttr}>
+            <summary class="st-branch-summary">
+              <span class="st-branch-label">🏛️ Langafar & Langömmur <span class="st-count-pill">${ggpCount}/8</span></span>
+            </summary>
+            <div class="st-ggp-grid">
+              <div class="st-ggp-pair" title="Foreldrar föðurafa">
+                ${renderNode(pGreatGrandParents.fff, 'Langafi', false, pGrandParents.ff ? { targetId: pGrandParents.ff.id, targetName: pGrandParents.ff.name, relType: 'father' } : null, true)}
+                ${renderNode(pGreatGrandParents.ffm, 'Langamma', false, pGrandParents.ff ? { targetId: pGrandParents.ff.id, targetName: pGrandParents.ff.name, relType: 'mother' } : null, true)}
+              </div>
+              <div class="st-ggp-pair" title="Foreldrar föðurömmu">
+                ${renderNode(pGreatGrandParents.fmf, 'Langafi', false, pGrandParents.fm ? { targetId: pGrandParents.fm.id, targetName: pGrandParents.fm.name, relType: 'father' } : null, true)}
+                ${renderNode(pGreatGrandParents.fmm, 'Langamma', false, pGrandParents.fm ? { targetId: pGrandParents.fm.id, targetName: pGrandParents.fm.name, relType: 'mother' } : null, true)}
+              </div>
+              <div class="st-ggp-pair" title="Foreldrar móðurafa">
+                ${renderNode(pGreatGrandParents.mff, 'Langafi', false, pGrandParents.mf ? { targetId: pGrandParents.mf.id, targetName: pGrandParents.mf.name, relType: 'father' } : null, true)}
+                ${renderNode(pGreatGrandParents.mfm, 'Langamma', false, pGrandParents.mf ? { targetId: pGrandParents.mf.id, targetName: pGrandParents.mf.name, relType: 'mother' } : null, true)}
+              </div>
+              <div class="st-ggp-pair" title="Foreldrar móðurömmu">
+                ${renderNode(pGreatGrandParents.mmf, 'Langafi', false, pGrandParents.mm ? { targetId: pGrandParents.mm.id, targetName: pGrandParents.mm.name, relType: 'father' } : null, true)}
+                ${renderNode(pGreatGrandParents.mmm, 'Langamma', false, pGrandParents.mm ? { targetId: pGrandParents.mm.id, targetName: pGrandParents.mm.name, relType: 'mother' } : null, true)}
+              </div>
+            </div>
+            <div class="st-ggp-connectors">
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </details>
+        ` : ''}
         
         <!-- Generation -2: Afar & Ömmur (Collapsible) -->
         <details class="st-branch-group" data-secondary-branch="true" ${gpOpenAttr}>
@@ -1578,6 +1633,18 @@ async function renderInteractiveTree() {
             </summary>
             <div class="st-m-cards">
               ${grandList.map(g => renderMobileCard(g.p, g.r)).join('')}
+            </div>
+          </details>
+        ` : ''}
+
+        <!-- Langafar & Langömmur -->
+        ${ggpCount > 0 ? `
+          <details class="st-m-section" data-secondary-branch="true" ${treeViewState.compactBranches ? '' : ''}>
+            <summary class="st-m-header">
+              <span class="st-m-title"><i data-lucide="landmark" style="width:14px;height:14px;"></i> Langafar & Langömmur <span class="st-count-pill">${ggpCount}/8</span></span>
+            </summary>
+            <div class="st-m-cards">
+              ${ggpList.map(g => renderMobileCard(g.p, g.r)).join('')}
             </div>
           </details>
         ` : ''}
