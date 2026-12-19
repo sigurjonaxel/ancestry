@@ -461,7 +461,6 @@ function renderPersonProfile(details) {
     return `
       <span class="relation-chip-row">
         <span class="relation-value clickable" onclick="selectPerson('${safeId}')" style="color:var(--accent-gold);cursor:pointer;">${safeName}${safeExtra}</span>
-        <button type="button" class="relation-unlink-btn" title="Aftengja ${safeName}" aria-label="Aftengja ${safeName}" onclick="event.stopPropagation(); removeRelation('${relType}', '${safeId}', '${safeName}')">✕</button>
       </span>
     `;
   }
@@ -2368,6 +2367,41 @@ function updateEditDialogAvatarPreview(avatarUrl) {
   }
 }
 
+function renderEditDialogRelationsList() {
+  const listEl = document.getElementById('edit-person-relations-list');
+  if (!listEl) return;
+  const fam = (state.personDetails && state.personDetails.family) || {};
+  const rows = [];
+  const addRow = (label, relType, person) => {
+    if (!person || !person.id) return;
+    const safeId = escapeHtmlSafe(person.id);
+    const safeName = escapeHtmlSafe(person.name || 'Óþekkt nafn');
+    rows.push(`
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.4rem 0.6rem;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <span style="font-size:0.8rem;color:var(--text-primary);"><strong style="color:var(--text-muted);font-weight:600;">${label}:</strong> ${safeName}</span>
+        <button type="button" class="btn btn-secondary" onclick="removeRelation('${relType}', '${safeId}', '${safeName}')" style="font-size:0.72rem;padding:0.22rem 0.55rem;color:#ff8888;border-color:rgba(255,107,107,0.35);">Aftengja</button>
+      </div>
+    `);
+  };
+  if (fam.father) addRow('Faðir', 'father', fam.father);
+  if (fam.mother) addRow('Móðir', 'mother', fam.mother);
+  (fam.spouses || []).forEach(s => addRow('Maki', 'spouse', s));
+  (fam.siblings || []).forEach(s => addRow('Systkini', 'sibling', s));
+  (fam.children || []).forEach(c => addRow('Barn', 'child', c));
+  listEl.innerHTML = rows.length
+    ? rows.join('')
+    : '<div style="font-size:0.76rem;color:var(--text-muted);font-style:italic;">Engin tengsl skráð.</div>';
+}
+
+window.onDeleteConfirmInputChange = function(val) {
+  const btn = document.getElementById('btn-delete-person-in-dialog');
+  if (!btn) return;
+  const ok = (val || '').trim().toUpperCase() === 'EYÐA';
+  btn.disabled = !ok;
+  btn.style.opacity = ok ? '1' : '0.45';
+  btn.style.cursor = ok ? 'pointer' : 'not-allowed';
+};
+
 window.openEditPersonModal = function() {
   const p = state.personDetails && state.personDetails.person;
   if (!p) {
@@ -2399,8 +2433,16 @@ window.openEditPersonModal = function() {
   const avInput = document.getElementById('edit-person-avatar-input');
   if (avInput) avInput.value = '';
 
-  const delBtn = document.getElementById('btn-delete-person-in-dialog');
-  if (delBtn) delBtn.style.display = 'inline-flex';
+  const relDetails = document.getElementById('edit-person-relations-details');
+  if (relDetails) { relDetails.style.display = 'block'; relDetails.open = false; }
+  renderEditDialogRelationsList();
+
+  const dangerDetails = document.getElementById('edit-person-danger-details');
+  if (dangerDetails) { dangerDetails.style.display = 'block'; dangerDetails.open = false; }
+  const delConfirmInput = document.getElementById('edit-delete-confirm-input');
+  if (delConfirmInput) delConfirmInput.value = '';
+  onDeleteConfirmInputChange('');
+
   const submitBtn = document.getElementById('btn-submit-edit-person');
   if (submitBtn) submitBtn.textContent = '💾 Vista breytingar';
 
@@ -2423,8 +2465,14 @@ window.openCreatePersonModal = function() {
   const avInput = document.getElementById('edit-person-avatar-input');
   if (avInput) avInput.value = '';
 
-  const delBtn = document.getElementById('btn-delete-person-in-dialog');
-  if (delBtn) delBtn.style.display = 'none';
+  const relDetails = document.getElementById('edit-person-relations-details');
+  if (relDetails) { relDetails.style.display = 'none'; relDetails.open = false; }
+  const dangerDetails = document.getElementById('edit-person-danger-details');
+  if (dangerDetails) { dangerDetails.style.display = 'none'; dangerDetails.open = false; }
+  const delConfirmInput = document.getElementById('edit-delete-confirm-input');
+  if (delConfirmInput) delConfirmInput.value = '';
+  onDeleteConfirmInputChange('');
+
   const submitBtn = document.getElementById('btn-submit-edit-person');
   if (submitBtn) submitBtn.textContent = '➕ Bæta við einstaklingi';
 
@@ -2555,7 +2603,12 @@ window.submitEditPersonForm = async function(e) {
 window.deleteCurrentPerson = async function() {
   const p = state.personDetails && state.personDetails.person;
   if (!p) return;
-  if (!confirm(`Ertu viss um að þú viljir eyða ${p.name} og öllum tengslum?`)) return;
+  const typed = (document.getElementById('edit-delete-confirm-input')?.value || '').trim().toUpperCase();
+  if (typed !== 'EYÐA') {
+    showToast('Skrifaðu EYÐA til að staðfesta eyðingu.');
+    return;
+  }
+  if (!confirm(`LOKASTAÐFESTING: Ertu alveg viss um að þú viljir eyða „${p.name}“ og öllum tengslum varanlega?`)) return;
 
   try {
     const res = await fetch('/api/delete_person', {
@@ -2770,7 +2823,9 @@ window.removeRelation = async function(relType, relatedId, relName) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Gat ekki fjarlægt tengsl');
     if (data.details) {
+      state.personDetails = data.details;
       renderPersonProfile(data.details);
+      renderEditDialogRelationsList();
     }
     showToast('✓ Tengsl fjarlægð.');
   } catch (err) {
