@@ -223,6 +223,7 @@ async function loadTree(treeId, targetPersonId = null) {
     
     const stats = document.getElementById('tree-stats');
     if (stats) stats.textContent = `${state.people.length} færslur`;
+    if (typeof window.refreshTodayCalendarBadge === 'function') window.refreshTodayCalendarBadge();
     
     updateDebugBar(`✅ Tré hlaðið: ${state.people.length} einstaklingar í "${treeId}" — sláðu inn í leitarboxið`);
     
@@ -2968,11 +2969,15 @@ function getDisplayAvatarSrc(avatarUrl) {
 }
 
 function wireDialogLightDismiss() {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
   document.querySelectorAll('dialog.saga-dialog').forEach(dlg => {
     if (dlg.dataset.lightDismissWired) return;
     dlg.dataset.lightDismissWired = '1';
     dlg.addEventListener('click', (e) => {
-      if (e.target === dlg) dlg.close();
+      if (e.target !== dlg) return;
+      const rect = dlg.getBoundingClientRect();
+      const inside = rect.top <= e.clientY && e.clientY <= rect.top + rect.height && rect.left <= e.clientX && e.clientX <= rect.left + rect.width;
+      if (!inside) dlg.close();
     });
   });
 }

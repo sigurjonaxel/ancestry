@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219p">
+  <link rel="stylesheet" href="index.css?v=20261219q">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -86,15 +86,28 @@
           <i data-lucide="search" style="width: 14px; height: 14px;"></i>
           <span>Leita</span>
         </button>
-        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-rel-calc" title="Reikna skyldleika og finna sameiginlegan forföður" onclick="openRelationshipCalcModal()">
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-ancestry-map" title="Gagnvirkt Íslandskort yfir ættirnar" aria-label="Íslandskort" onclick="openAncestryMapModal()">
+          <i data-lucide="map-pin" style="width: 14px; height: 14px;"></i>
+          <span>Kort</span>
+        </button>
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-family-calendar" title="Í dag í sögu ættarinnar — afmælis- og minningardagatal" aria-label="Dagatal" onclick="openFamilyCalendarModal()" style="position: relative;">
+          <i data-lucide="cake" style="width: 14px; height: 14px;"></i>
+          <span>Dagatal</span>
+          <span id="cal-today-dot" class="cal-today-dot" style="display: none;"></span>
+        </button>
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-lifespan-timeline" title="Samtímis-tímalína ættliða" aria-label="Tímalína" onclick="openLifespanTimelineModal()">
+          <i data-lucide="clock" style="width: 14px; height: 14px;"></i>
+          <span>Tímalína</span>
+        </button>
+        <button type="button" class="btn btn-secondary header-pill-btn hide-on-mobile-bar" id="btn-rel-calc" title="Reikna skyldleika og finna sameiginlegan forföður" onclick="openRelationshipCalcModal()">
           <i data-lucide="git-compare" style="width: 14px; height: 14px;"></i>
           <span>Skyldleiki</span>
         </button>
-        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-tree-stats" title="Skoða ættartölfræði og met" onclick="openTreeStatsModal()">
+        <button type="button" class="btn btn-secondary header-pill-btn hide-on-mobile-bar" id="btn-tree-stats" title="Skoða ættartölfræði og met" onclick="openTreeStatsModal()">
           <i data-lucide="bar-chart-2" style="width: 14px; height: 14px;"></i>
           <span>Tölfræði</span>
         </button>
-        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-notable-articles" title="Sögulegar greinar úr blöðum" onclick="openNotableArticlesModal()">
+        <button type="button" class="btn btn-secondary header-pill-btn hide-on-mobile-bar" id="btn-notable-articles" title="Sögulegar greinar úr blöðum" onclick="openNotableArticlesModal()">
           <i data-lucide="newspaper" style="width: 14px; height: 14px;"></i>
           <span>Greinar</span>
         </button>
@@ -102,9 +115,29 @@
           <i data-lucide="more-horizontal" style="width: 15px; height: 15px;"></i>
         </button>
         <div id="header-more-popover" popover="auto" class="saga-header-popover">
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openAncestryMapModal();">
+            <i data-lucide="map-pin" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>🗺️ Íslandskort ættarinnar</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openFamilyCalendarModal();">
+            <i data-lucide="cake" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>🎂 Afmælis- & minningardagatal</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openLifespanTimelineModal();">
+            <i data-lucide="clock" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>⏳ Samtímis-tímalína</span>
+          </button>
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openRelationshipCalcModal();">
             <i data-lucide="git-compare" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
-            <span>Hvernig erum við skyld?</span>
+            <span>🧬 Hvernig erum við skyld?</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openTreeStatsModal();">
+            <i data-lucide="bar-chart-2" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>📊 Ættartölfræði</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openNotableArticlesModal();">
+            <i data-lucide="newspaper" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>📰 Sögulegar greinar</span>
           </button>
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); toggleMaximizeTree();">
             <i data-lucide="maximize-2" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
@@ -441,8 +474,9 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261219p"></script>
-  <script src="app.js?v=20261219p"></script>
+  <script src="static_client.js?v=20261219q"></script>
+  <script src="app.js?v=20261219q"></script>
+  <script src="saga_explore.js?v=20261219q"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
@@ -981,7 +1015,7 @@
   </dialog>
 
   <!-- Native Dialog: Header Quick Search (Android & Desktop fast person jump) -->
-  <dialog class="saga-dialog quick-search-dialog" id="dialog-quick-search" aria-label="Flýtileit að einstaklingi">
+  <dialog class="saga-dialog quick-search-dialog" id="dialog-quick-search" closedby="any" aria-label="Flýtileit að einstaklingi">
     <div class="qs-top-bar">
       <div class="qs-input-wrap">
         <i data-lucide="search" style="width: 16px; height: 16px; color: var(--accent-gold); flex-shrink: 0;"></i>
@@ -997,6 +1031,81 @@
       </div>
     </div>
     <div id="quick-search-results" class="qs-results-list"></div>
+  </dialog>
+
+  <!-- Native Dialog: 1. Interactive Iceland Ancestry Map -->
+  <dialog class="saga-dialog explore-dialog explore-map-dialog" id="dialog-ancestry-map" closedby="any" aria-labelledby="dialog-map-title">
+    <div class="saga-dialog-header">
+      <h3 id="dialog-map-title">
+        <i data-lucide="map-pin" style="width: 17px; height: 17px;"></i>
+        <span>🗺️ Íslandskort yfir ættirnar</span>
+      </h3>
+      <span id="ancestry-map-summary" class="explore-header-sub"></span>
+      <button type="button" class="btn btn-secondary" onclick="closeAncestryMapModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div class="explore-toolbar">
+      <div class="qs-tree-pills">
+        <button type="button" class="qs-tree-pill" id="map-tree-sigurjon" onclick="switchExploreTree('sigurjon', 'map')">🌳 Sigurjón</button>
+        <button type="button" class="qs-tree-pill" id="map-tree-loa" onclick="switchExploreTree('loa', 'map')">🌳 Lóa</button>
+      </div>
+      <div class="qs-tree-pills">
+        <button type="button" class="qs-tree-pill active" id="map-era-all" onclick="setAncestryMapEra('all')">Allt</button>
+        <button type="button" class="qs-tree-pill" id="map-era-pre1850" onclick="setAncestryMapEra('pre1850')">Fyrir 1850</button>
+        <button type="button" class="qs-tree-pill" id="map-era-1850_1949" onclick="setAncestryMapEra('1850_1949')">1850–1949</button>
+        <button type="button" class="qs-tree-pill" id="map-era-post1950" onclick="setAncestryMapEra('post1950')">1950+</button>
+      </div>
+    </div>
+    <div class="explore-dialog-body">
+      <div id="ancestry-map-svg-wrap" class="ancestry-map-svg-wrap"></div>
+      <div class="map-legend-bar">
+        <span><i class="map-dot-swatch historic"></i> Fyrir 1850</span>
+        <span><i class="map-dot-swatch mid"></i> 1850–1949</span>
+        <span><i class="map-dot-swatch modern"></i> 1950+</span>
+        <span style="margin-left:auto;color:var(--text-muted);">Smelltu á punkt til að sjá ættingja</span>
+      </div>
+      <div id="ancestry-map-drawer" class="ancestry-map-drawer"></div>
+    </div>
+  </dialog>
+
+  <!-- Native Dialog: 2. Birthday & Memorial Calendar -->
+  <dialog class="saga-dialog explore-dialog" id="dialog-calendar" closedby="any" aria-labelledby="dialog-cal-title">
+    <div class="saga-dialog-header">
+      <div>
+        <h3 id="dialog-cal-title" style="margin:0;">
+          <i data-lucide="cake" style="width: 17px; height: 17px;"></i>
+          <span>🎂 Í dag í sögu ættarinnar</span>
+        </h3>
+        <div id="calendar-today-label" class="explore-header-sub"></div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeFamilyCalendarModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div class="explore-toolbar">
+      <div class="qs-tree-pills">
+        <button type="button" class="qs-tree-pill" id="cal-tree-sigurjon" onclick="switchExploreTree('sigurjon', 'calendar')">🌳 Sigurjón</button>
+        <button type="button" class="qs-tree-pill" id="cal-tree-loa" onclick="switchExploreTree('loa', 'calendar')">🌳 Lóa</button>
+      </div>
+      <div class="qs-tree-pills">
+        <button type="button" class="qs-tree-pill active" id="cal-tab-upcoming" onclick="setFamilyCalendarTab('upcoming')">🎉 Á næstunni</button>
+        <button type="button" class="qs-tree-pill" id="cal-tab-milestones" onclick="setFamilyCalendarTab('milestones')">🌟 Stórafmæli</button>
+        <button type="button" class="qs-tree-pill" id="cal-tab-month" onclick="setFamilyCalendarTab('month')">📅 Mánuðir</button>
+      </div>
+    </div>
+    <div id="calendar-modal-body" class="explore-dialog-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: 3. Lifespan Overlap Timeline -->
+  <dialog class="saga-dialog explore-dialog explore-timeline-dialog" id="dialog-timeline" closedby="any" aria-labelledby="dialog-tl-title">
+    <div class="saga-dialog-header">
+      <div>
+        <h3 id="dialog-tl-title" style="margin:0;">
+          <i data-lucide="clock" style="width: 17px; height: 17px;"></i>
+          <span>⏳ Samtímis-tímalína ættliða</span>
+        </h3>
+        <div id="timeline-modal-subtitle" class="explore-header-sub"></div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeLifespanTimelineModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div id="timeline-modal-body" class="explore-dialog-body"></div>
   </dialog>
 
 </body>
