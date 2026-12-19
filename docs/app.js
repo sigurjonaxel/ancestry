@@ -656,13 +656,6 @@ function renderConfirmedSources(sources) {
                   onmouseout="this.style.opacity='0.65';this.style.color='var(--text-muted)'">
             <i data-lucide="pencil" style="width:13px;height:13px;"></i>
           </button>
-          <button type="button" onclick="deleteSource(${s.id}, '${state.selectedPersonId}')" 
-                  title="Eyða heimild"
-                  style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:2px;opacity:0.6;transition:opacity 0.2s;"
-                  onmouseover="this.style.opacity='1';this.style.color='#e53e3e'"
-                  onmouseout="this.style.opacity='0.6';this.style.color='var(--text-muted)'">
-            <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
-          </button>
         </div>
       </div>
     `;
@@ -3386,6 +3379,7 @@ window.openSourceModal = function(sourceId = null) {
   if (!dlg) return;
 
   document.getElementById('form-edit-source').reset();
+  const srcDanger = document.getElementById('edit-source-danger-details');
   if (sourceId) {
     const src = (state.personDetails?.sources || []).find(s => String(s.id) === String(sourceId));
     document.getElementById('edit-source-heading').textContent = 'Breyta heimild';
@@ -3393,9 +3387,11 @@ window.openSourceModal = function(sourceId = null) {
     document.getElementById('edit-src-title').value = src?.title || '';
     document.getElementById('edit-src-link').value = src?.link || '';
     document.getElementById('edit-src-snippet').value = src?.snippet || '';
+    if (srcDanger) { srcDanger.style.display = 'block'; srcDanger.open = false; }
   } else {
     document.getElementById('edit-source-heading').textContent = 'Bæta við heimild';
     document.getElementById('edit-source-id').value = '';
+    if (srcDanger) { srcDanger.style.display = 'none'; srcDanger.open = false; }
   }
   dlg.showModal();
   try { if (window.lucide) lucide.createIcons(); } catch (e) {}
@@ -3443,3 +3439,392 @@ window.submitSourceForm = async function(e) {
     showToast('Villa: ' + err.message);
   }
 };
+
+
+window.deleteSourceFromDialog = async function() {
+  const sourceId = (document.getElementById('edit-source-id')?.value || '').trim();
+  const personId = state.selectedPersonId;
+  if (!sourceId || !personId) return;
+  await deleteSource(Number(sourceId), personId);
+  closeSourceModal();
+};
+
+// ============================================================
+// RELATIONSHIP & COMMON ANCESTOR CALCULATOR ("Hvernig erum við skyld?")
+// ============================================================
+
+let relCalcGraphCache = { treeId: null, peopleMap: new Map(), parentsMap: new Map(), adjMap: new Map(), peopleList: [] };
+
+async function loadRelCalcGraph() {
+  const treeId = getActiveTreeId();
+  const res = await fetch(`/api/tree_graph?tree_id=${encodeURIComponent(treeId)}`);
+  if (!res.ok) throw new Error('Gat ekki sótt ættartré');
+  const data = await res.json();
+
+  const peopleMap = new Map();
+  const parentsMap = new Map();
+  const adjMap = new Map();
+
+  (data.people || []).forEach(p => {
+    peopleMap.set(p.id, p);
+    parentsMap.set(p.id, new Set());
+    adjMap.set(p.id, []);
+  });
+
+  const addAdj = (u, v, type) => {
+    if (!adjMap.has(u) || !peopleMap.has(v)) return;
+    const arr = adjMap.get(u);
+    if (!arr.some(e => e.to === v && e.type === type)) {
+      arr.push({ to: v, type });
+    }
+  };
+
+  (data.relations || []).forEach(r => {
+    const a = r.person_id, b = r.related_id, t = r.relation_type;
+    if (!peopleMap.has(a) || !peopleMap.has(b)) return;
+    if (t === 'father' || t === 'mother') {
+      parentsMap.get(a).add(b);
+      addAdj(a, b, t);
+      addAdj(b, a, 'child');
+    } else if (t === 'child') {
+      parentsMap.get(b).add(a);
+      addAdj(a, b, 'child');
+      const aSex = String(peopleMap.get(a)?.sex || '').toUpperCase();
+      addAdj(b, a, aSex === 'F' ? 'mother' : 'father');
+    } else if (t === 'spouse') {
+      addAdj(a, b, 'spouse');
+      addAdj(b, a, 'spouse');
+    }
+  });
+
+  relCalcGraphCache = {
+    treeId,
+    peopleMap,
+    parentsMap,
+    adjMap,
+    peopleList: Array.from(peopleMap.values()).sort((x, y) => (x.name || '').localeCompare(y.name || '', 'is'))
+  };
+  return relCalcGraphCache;
+}
+
+window.openRelationshipCalcModal = async function() {
+  wireDialogLightDismiss();
+  const dlg = document.getElementById('dialog-relationship-calc');
+  if (!dlg) return;
+
+  try {
+    await loadRelCalcGraph();
+  } catch (e) {
+    showToast('Villa: ' + e.message);
+    return;
+  }
+
+  const curId = state.selectedPersonId || '';
+  const curP = relCalcGraphCache.peopleMap.get(curId);
+  document.getElementById('rel-calc-search-a').value = '';
+  document.getElementById('rel-calc-search-b').value = '';
+
+  if (curP) {
+    setRelCalcSelection('a', curP.id);
+  } else {
+    setRelCalcSelection('a', '');
+  }
+  setRelCalcSelection('b', '');
+  filterRelCalcPicker('a', '');
+  filterRelCalcPicker('b', '');
+
+  dlg.showModal();
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  setTimeout(() => document.getElementById('rel-calc-search-b')?.focus(), 50);
+};
+
+window.closeRelationshipCalcModal = function() {
+  const dlg = document.getElementById('dialog-relationship-calc');
+  if (dlg && dlg.open) dlg.close();
+};
+
+function setRelCalcSelection(slot, id) {
+  const hidden = document.getElementById(`rel-calc-id-${slot}`);
+  const chip = document.getElementById(`rel-calc-selected-${slot}`);
+  if (hidden) hidden.value = id || '';
+  const p = relCalcGraphCache.peopleMap.get(id);
+  if (chip) {
+    if (p) {
+      const yrs = formatLifespanCompact(p);
+      chip.textContent = `✓ ${p.name}${yrs ? ' (' + yrs + ')' : ''}`;
+      chip.style.display = 'block';
+    } else {
+      chip.textContent = '';
+      chip.style.display = 'none';
+    }
+  }
+}
+
+window.filterRelCalcPicker = function(slot, query) {
+  const listEl = document.getElementById(`rel-calc-list-${slot}`);
+  if (!listEl) return;
+  const selId = document.getElementById(`rel-calc-id-${slot}`)?.value || '';
+  const qNorm = normalizeText(query || '');
+  const list = (relCalcGraphCache.peopleList || []).filter(p => {
+    if (!qNorm) return true;
+    const hay = normalizeText(`${p.name || ''} ${p.birth_year || ''} ${p.death_year || ''}`);
+    return hay.includes(qNorm);
+  }).slice(0, 35);
+
+  if (list.length === 0) {
+    listEl.innerHTML = '<div style="padding:0.55rem;text-align:center;font-size:0.76rem;color:var(--text-muted);">Enginn fannst.</div>';
+    return;
+  }
+
+  listEl.innerHTML = list.map(p => {
+    const yrs = formatLifespanCompact(p);
+    const safeId = escapeHtmlSafe(p.id);
+    const safeName = escapeHtmlSafe(p.name || 'Óþekkt');
+    return `
+      <button type="button" class="saga-picker-item ${p.id === selId ? 'selected' : ''}" onclick="selectRelCalcPerson('${slot}', '${safeId}')">
+        <span>${safeName}</span>
+        <span style="font-size:0.72rem;color:var(--text-muted);">${escapeHtmlSafe(yrs)}</span>
+      </button>
+    `;
+  }).join('');
+};
+
+window.selectRelCalcPerson = function(slot, id) {
+  setRelCalcSelection(slot, id);
+  filterRelCalcPicker(slot, document.getElementById(`rel-calc-search-${slot}`)?.value || '');
+  computeAndRenderRelationship();
+};
+
+window.swapRelCalcPeople = function() {
+  const a = document.getElementById('rel-calc-id-a')?.value || '';
+  const b = document.getElementById('rel-calc-id-b')?.value || '';
+  setRelCalcSelection('a', b);
+  setRelCalcSelection('b', a);
+  filterRelCalcPicker('a', document.getElementById('rel-calc-search-a')?.value || '');
+  filterRelCalcPicker('b', document.getElementById('rel-calc-search-b')?.value || '');
+  computeAndRenderRelationship();
+};
+
+window.jumpFromRelCalc = function(personId) {
+  closeRelationshipCalcModal();
+  if (personId) selectPerson(personId);
+};
+
+function collectAncestorPaths(startId, parentsMap) {
+  // Returns Map<ancestorId, { dist, path }> using BFS upward along father/mother edges
+  const result = new Map();
+  result.set(startId, { dist: 0, path: [startId] });
+  const queue = [startId];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const curInfo = result.get(cur);
+    if (curInfo.dist >= 18) continue;
+    const pars = parentsMap.get(cur);
+    if (!pars) continue;
+    for (const par of pars) {
+      if (!result.has(par)) {
+        result.set(par, { dist: curInfo.dist + 1, path: [...curInfo.path, par] });
+        queue.push(par);
+      }
+    }
+  }
+  return result;
+}
+
+function describeIcelandicBloodKinship(dA, dB, pA, pB, lcaCount) {
+  if (dA === 0 && dB === 0) return 'Sami einstaklingur';
+  if (dA === 0 || dB === 0) {
+    const gen = Math.max(dA, dB);
+    const anc = dA === 0 ? pA : pB;
+    const isF = String(anc?.sex || '').toUpperCase() === 'F';
+    const labels = {
+      1: isF ? 'Móðir / Barn' : 'Faðir / Barn',
+      2: isF ? 'Amma / Barnabarn' : 'Afi / Barnabarn',
+      3: isF ? 'Langamma / Langömmubarn' : 'Langafi / Langafabarn',
+      4: isF ? 'Langalangamma' : 'Langalangafi'
+    };
+    return labels[gen] || `Beinn ættliður (${gen} kynslóðir á milli)`;
+  }
+  if (dA === 1 && dB === 1) {
+    return lcaCount >= 2 ? 'Alsystkini' : 'Hálfsystkini';
+  }
+  if ((dA === 1 && dB === 2) || (dA === 2 && dB === 1)) {
+    return 'Föður-/Móðursystkini og systkinabarn';
+  }
+  if (dA === dB) {
+    const cousinMap = {
+      2: 'Systkinabörn (2. liður)',
+      3: 'Þremenningar (3. liður)',
+      4: 'Fjórmenningar (4. liður)',
+      5: 'Fimmmenningar (5. liður)',
+      6: 'Sexmenningar (6. liður)',
+      7: 'Sjömenningar (7. liður)',
+      8: 'Áttmenningar (8. liður)',
+      9: 'Nímenningar (9. liður)',
+      10: 'Tímenningar (10. liður)'
+    };
+    return cousinMap[dA] || `Skyld í ${dA}. lið`;
+  }
+  const minD = Math.min(dA, dB);
+  const maxD = Math.max(dA, dB);
+  const diff = maxD - minD;
+  if (minD === 1) {
+    return `Bein hliðarætt (${maxD}. liður — systkini forföður)`;
+  }
+  const baseNames = { 2: 'Systkinabörn', 3: 'Þremenningar', 4: 'Fjórmenningar', 5: 'Fimmmenningar', 6: 'Sexmenningar', 7: 'Sjömenningar' };
+  const base = baseNames[minD] || `${minD}. liður`;
+  return `${base} + ${diff} kynslóð${diff > 1 ? 'ir' : ''} (${dA} ↔ ${dB} liðir)`;
+}
+
+function findUndirectedShortestPath(startId, endId, adjMap) {
+  const visited = new Set([startId]);
+  const parentEdge = new Map();
+  const queue = [startId];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (cur === endId) {
+      const steps = [];
+      let node = endId;
+      while (node !== startId) {
+        const pe = parentEdge.get(node);
+        steps.unshift({ from: pe.from, to: node, type: pe.type });
+        node = pe.from;
+      }
+      return steps;
+    }
+    for (const edge of (adjMap.get(cur) || [])) {
+      if (!visited.has(edge.to)) {
+        visited.add(edge.to);
+        parentEdge.set(edge.to, { from: cur, type: edge.type });
+        queue.push(edge.to);
+      }
+    }
+  }
+  return null;
+}
+
+function renderRelCalcNodePill(pid, highlight = false) {
+  const p = relCalcGraphCache.peopleMap.get(pid);
+  if (!p) return '';
+  const yrs = formatLifespanCompact(p);
+  return `
+    <button type="button" class="rel-path-pill ${highlight ? 'highlight' : ''}" onclick="jumpFromRelCalc('${escapeHtmlSafe(pid)}')">
+      <span>${escapeHtmlSafe(p.name || 'Óþekkt')}</span>
+      ${yrs ? `<small>${escapeHtmlSafe(yrs)}</small>` : ''}
+    </button>
+  `;
+}
+
+function computeAndRenderRelationship() {
+  const resEl = document.getElementById('rel-calc-result');
+  if (!resEl) return;
+  const idA = document.getElementById('rel-calc-id-a')?.value || '';
+  const idB = document.getElementById('rel-calc-id-b')?.value || '';
+  if (!idA || !idB) return;
+
+  const { peopleMap, parentsMap, adjMap } = relCalcGraphCache;
+  const pA = peopleMap.get(idA);
+  const pB = peopleMap.get(idB);
+  if (!pA || !pB) return;
+
+  if (idA === idB) {
+    resEl.innerHTML = `<div class="rel-calc-banner">Þetta er sami einstaklingurinn: <strong>${escapeHtmlSafe(pA.name)}</strong>.</div>`;
+    return;
+  }
+
+  // 1. Check blood ancestors (Lowest Common Ancestors)
+  const ancA = collectAncestorPaths(idA, parentsMap);
+  const ancB = collectAncestorPaths(idB, parentsMap);
+  const common = [];
+  for (const [aid, infoA] of ancA.entries()) {
+    if (ancB.has(aid)) {
+      const infoB = ancB.get(aid);
+      common.push({ id: aid, dA: infoA.dist, dB: infoB.dist, total: infoA.dist + infoB.dist, pathA: infoA.path, pathB: infoB.path });
+    }
+  }
+
+  // Filter out ancestors whose child is ALSO a common ancestor (keep only minimal LCAs!)
+  const commonIds = new Set(common.map(c => c.id));
+  const minimalLCAs = common.filter(c => {
+    // If any other common ancestor has c.id in its upward ancestor chain (pathA or pathB), c is redundant
+    for (const other of common) {
+      if (other.id === c.id) continue;
+      const otherPars = parentsMap.get(other.id);
+      if (otherPars && otherPars.has(c.id)) return false;
+      if (c.pathA.includes(other.id) && c.pathB.includes(other.id)) return false;
+    }
+    return true;
+  }).sort((x, y) => x.total - y.total);
+
+  if (minimalLCAs.length > 0) {
+    const primary = minimalLCAs[0];
+    const headline = describeIcelandicBloodKinship(primary.dA, primary.dB, pA, pB, minimalLCAs.length);
+    const lcaHtml = minimalLCAs.slice(0, 4).map((lca, idx) => {
+      const anc = peopleMap.get(lca.id);
+      const colA = lca.pathA.slice().reverse().map((pid, i) => renderRelCalcNodePill(pid, i === 0 || pid === idA)).join('<span class="rel-arrow">↓</span>');
+      const colB = lca.pathB.slice().reverse().map((pid, i) => renderRelCalcNodePill(pid, i === 0 || pid === idB)).join('<span class="rel-arrow">↓</span>');
+      const isDirect = lca.dA === 0 || lca.dB === 0;
+      const directChain = (lca.dA === 0 ? lca.pathB.slice().reverse() : lca.pathA.slice().reverse())
+        .map(pid => renderRelCalcNodePill(pid, pid === idA || pid === idB))
+        .join('<span class="rel-arrow">↓</span>');
+
+      return `
+        <div class="rel-lca-card">
+          <div class="rel-lca-header">
+            <span>🏛️ ${minimalLCAs.length > 1 ? `Sameiginlegur forfaðir #${idx + 1}: ` : 'Sameiginlegur forfaðir: '}<strong>${escapeHtmlSafe(anc?.name || '')}</strong></span>
+            <span class="st-count-pill">${lca.dA} ↔ ${lca.dB} liðir</span>
+          </div>
+          ${isDirect ? `
+            <div class="rel-direct-chain">${directChain}</div>
+          ` : `
+            <div class="rel-dual-paths">
+              <div class="rel-path-col">
+                <div class="rel-path-col-title">Leið til ${escapeHtmlSafe(pA.name.split(' ')[0])} (${lca.dA})</div>
+                ${colA}
+              </div>
+              <div class="rel-path-col">
+                <div class="rel-path-col-title">Leið til ${escapeHtmlSafe(pB.name.split(' ')[0])} (${lca.dB})</div>
+                ${colB}
+              </div>
+            </div>
+          `}
+        </div>
+      `;
+    }).join('');
+
+    resEl.innerHTML = `
+      <div class="rel-calc-banner">
+        <div class="rel-calc-headline">🧬 ${escapeHtmlSafe(headline)}</div>
+        <div class="rel-calc-sub">${minimalLCAs.length > 1 ? `Fann ${minimalLCAs.length} sameiginlega forfeður/ættleiðir í trénu.` : 'Blóðskyldleiki staðfestur í gegnum beinan forföður.'}</div>
+      </div>
+      ${lcaHtml}
+    `;
+    return;
+  }
+
+  // 2. Fallback: shortest connection including marriage / in-laws
+  const steps = findUndirectedShortestPath(idA, idB, adjMap);
+  if (steps && steps.length > 0) {
+    const edgeLabels = { father: '↑ Faðir', mother: '↑ Móðir', child: '↓ Barn', spouse: '💍 Maki' };
+    let chainHtml = renderRelCalcNodePill(idA, true);
+    for (const st of steps) {
+      chainHtml += `<span class="rel-edge-chip">${edgeLabels[st.type] || st.type}</span>`;
+      chainHtml += renderRelCalcNodePill(st.to, st.to === idB);
+    }
+    resEl.innerHTML = `
+      <div class="rel-calc-banner">
+        <div class="rel-calc-headline">💍 Tengsl í gegnum hjónaband / fjölskyldu (${steps.length} skref)</div>
+        <div class="rel-calc-sub">Enginn sameiginlegur blóðforfaðir fannst í trénu — hér er stysta tengingin á milli þeirra:</div>
+      </div>
+      <div class="rel-direct-chain">${chainHtml}</div>
+    `;
+    return;
+  }
+
+  resEl.innerHTML = `
+    <div class="rel-calc-banner">
+      <div class="rel-calc-headline">Engin tenging fannst í þessu ættartré</div>
+      <div class="rel-calc-sub">Þessir tveir einstaklingar eru ekki tengdir ennþá í völdu tré.</div>
+    </div>
+  `;
+}

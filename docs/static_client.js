@@ -1128,6 +1128,17 @@ window.fetch = async function(resource, init) {
         return new Response(JSON.stringify({ status: 'ok', articles }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
+      if (path.endsWith('/api/tree_graph')) {
+        const treeId = u.searchParams.get('tree_id') || 'sigurjon';
+        const people = (data.people || [])
+          .filter(p => p.tree_id === treeId)
+          .map(p => ({ id: p.id, name: p.name, sex: p.sex, birth_year: p.birth_year, death_year: p.death_year }));
+        const relations = (data.relations || [])
+          .filter(r => r.tree_id === treeId)
+          .map(r => ({ person_id: r.person_id, related_id: r.related_id, relation_type: r.relation_type }));
+        return new Response(JSON.stringify({ status: 'ok', tree_id: treeId, people, relations }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       if (path.endsWith('/api/tree_stats')) {
         const treeId = u.searchParams.get('tree_id') || 'loa';
         const people = (data.people || []).filter(p => p.tree_id === treeId);

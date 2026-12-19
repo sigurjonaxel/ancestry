@@ -81,6 +81,8 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_run_scraper(query)
         elif path == '/api/tree_stats':
             self.handle_get_tree_stats(query)
+        elif path == '/api/tree_graph':
+            self.handle_get_tree_graph(query)
         elif path == '/api/notable_articles':
             self.handle_get_notable_articles(query)
         elif path == '/api/proxy_image':
@@ -268,6 +270,21 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             
         self.send_json({"status": "ok", "articles": rows})
 
+
+    def handle_get_tree_graph(self, query_str):
+        params = urllib.parse.parse_qs(query_str)
+        tree_id = params.get('tree_id', ['sigurjon'])[0]
+        with get_db() as conn:
+            cur = conn.cursor()
+            people = [dict(r) for r in cur.execute(
+                "SELECT id, name, sex, birth_year, death_year FROM people WHERE tree_id = ?",
+                (tree_id,)
+            ).fetchall()]
+            relations = [dict(r) for r in cur.execute(
+                "SELECT person_id, related_id, relation_type FROM relations WHERE tree_id = ?",
+                (tree_id,)
+            ).fetchall()]
+        self.send_json({"status": "ok", "tree_id": tree_id, "people": people, "relations": relations})
 
     def handle_get_tree_stats(self, query_str):
         params = urllib.parse.parse_qs(query_str)

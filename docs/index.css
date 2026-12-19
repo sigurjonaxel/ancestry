@@ -3747,3 +3747,188 @@ details.st-m-section[open] > summary.st-m-header::after {
   height: 100%;
   background: rgba(212, 160, 23, 0.32);
 }
+
+/* Relationship & Common Ancestor Calculator */
+.rel-calc-pickers {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 0.65rem;
+  align-items: start;
+}
+
+.rel-calc-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.rel-calc-box label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rel-calc-box input[type="text"] {
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 0.82rem;
+  font-family: inherit;
+}
+
+.rel-calc-selected-chip {
+  display: none;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #9ae6b4;
+  background: rgba(56, 161, 105, 0.15);
+  border: 1px solid rgba(56, 161, 105, 0.4);
+  padding: 0.25rem 0.55rem;
+  border-radius: 8px;
+}
+
+.rel-calc-list {
+  max-height: 135px !important;
+}
+
+.rel-calc-swap-col {
+  padding-top: 1.55rem;
+  display: flex;
+  justify-content: center;
+}
+
+.rel-calc-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 0.75rem;
+}
+
+.rel-calc-banner {
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(212, 160, 23, 0.16), rgba(20, 25, 34, 0.9));
+  border: 1px solid rgba(212, 160, 23, 0.45);
+}
+
+.rel-calc-headline {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.rel-calc-sub {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 0.2rem;
+}
+
+.rel-lca-card {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: rgba(12, 16, 23, 0.75);
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.rel-lca-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+}
+
+.rel-dual-paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.rel-path-col,
+.rel-direct-chain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.rel-path-col-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin-bottom: 0.15rem;
+}
+
+.rel-path-pill {
+  width: 100%;
+  max-width: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8fafc;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s, background-color 0.14s;
+}
+
+.rel-path-pill small {
+  font-size: 0.67rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.rel-path-pill.highlight {
+  border-color: rgba(212, 160, 23, 0.65);
+  background: rgba(212, 160, 23, 0.14);
+  color: var(--accent-gold);
+}
+
+.rel-path-pill:hover {
+  border-color: var(--accent-gold);
+  background: rgba(212, 160, 23, 0.22);
+}
+
+.rel-arrow {
+  font-size: 0.75rem;
+  color: var(--accent-gold);
+  line-height: 1;
+}
+
+.rel-edge-chip {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+  background: rgba(212, 160, 23, 0.12);
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+@media (max-width: 640px) {
+  .rel-calc-pickers {
+    grid-template-columns: 1fr;
+  }
+  .rel-calc-swap-col {
+    padding-top: 0;
+  }
+  .rel-dual-paths {
+    grid-template-columns: 1fr;
+  }
+}

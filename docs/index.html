@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219k">
+  <link rel="stylesheet" href="index.css?v=20261219l">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -82,6 +82,10 @@
         </button>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn btn-secondary header-pill-btn" id="btn-rel-calc" title="Reikna skyldleika og finna sameiginlegan forföður" onclick="openRelationshipCalcModal()">
+          <i data-lucide="git-compare" style="width: 14px; height: 14px;"></i>
+          <span>Skyldleiki</span>
+        </button>
         <button type="button" class="btn btn-secondary header-pill-btn" id="btn-tree-stats" title="Skoða ættartölfræði og met" onclick="openTreeStatsModal()">
           <i data-lucide="bar-chart-2" style="width: 14px; height: 14px;"></i>
           <span>Tölfræði</span>
@@ -94,6 +98,10 @@
           <i data-lucide="more-horizontal" style="width: 15px; height: 15px;"></i>
         </button>
         <div id="header-more-popover" popover="auto" class="saga-header-popover">
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openRelationshipCalcModal();">
+            <i data-lucide="git-compare" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>Hvernig erum við skyld?</span>
+          </button>
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); toggleMaximizeTree();">
             <i data-lucide="maximize-2" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>Fullskjár ættartré</span>
@@ -429,8 +437,8 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261219h"></script>
-  <script src="app.js?v=20261219k"></script></script></script>
+  <script src="static_client.js?v=20261219l"></script>
+  <script src="app.js?v=20261219l"></script></script></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
@@ -903,6 +911,17 @@
           <label for="edit-src-snippet">Útdráttur / Lýsing</label>
           <textarea id="edit-src-snippet" rows="4" style="min-height: 90px;" placeholder="Stutt samantekt úr heimild..."></textarea>
         </div>
+        <details id="edit-source-danger-details" style="margin-top: 0.75rem; border: 1px solid rgba(255,107,107,0.3); border-radius: 10px; padding: 0.55rem 0.75rem; background: rgba(229,62,62,0.05); display: none;">
+          <summary style="cursor: pointer; font-size: 0.78rem; font-weight: 600; color: #ff8888; user-select: none;">
+            ⚠️ Eyða þessari heimild
+          </summary>
+          <div style="margin-top: 0.55rem; display: flex; flex-direction: column; gap: 0.45rem;">
+            <span style="font-size: 0.73rem; color: var(--text-muted);">Fjarlægir þessa heimild af prófílnum.</span>
+            <button type="button" class="btn btn-secondary" onclick="deleteSourceFromDialog()" style="color: #ff6b6b; border-color: rgba(255,107,107,0.45); background: rgba(229,62,62,0.12); font-size: 0.78rem; padding: 0.4rem 0.75rem; align-self: flex-start;">
+              🗑️ Eyða heimild varanlega
+            </button>
+          </div>
+        </details>
       </div>
       <div class="saga-dialog-footer">
         <div style="display: flex; gap: 0.5rem; margin-left: auto;">
@@ -913,6 +932,48 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- Native Dialog: Relationship & Common Ancestor Calculator -->
+  <dialog class="saga-dialog" id="dialog-relationship-calc" aria-labelledby="dialog-rel-calc-title" style="width: min(680px, calc(100vw - 1.25rem));">
+    <div class="saga-dialog-header">
+      <h3 id="dialog-rel-calc-title">
+        <i data-lucide="git-compare" style="width: 17px; height: 17px;"></i>
+        <span>🧬 Hvernig erum við skyld?</span>
+      </h3>
+      <button type="button" class="btn btn-secondary" onclick="closeRelationshipCalcModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem;">✕</button>
+    </div>
+    <div class="saga-dialog-body" style="gap: 0.85rem;">
+      <div class="rel-calc-pickers">
+        <div class="rel-calc-box">
+          <label for="rel-calc-search-a">Einstaklingur A</label>
+          <input type="text" id="rel-calc-search-a" autocomplete="off" placeholder="Leita að fyrri einstaklingi..." oninput="filterRelCalcPicker('a', this.value)">
+          <input type="hidden" id="rel-calc-id-a" value="">
+          <div id="rel-calc-selected-a" class="rel-calc-selected-chip"></div>
+          <div id="rel-calc-list-a" class="saga-picker-list rel-calc-list"></div>
+        </div>
+        <div class="rel-calc-swap-col">
+          <button type="button" class="btn btn-secondary" onclick="swapRelCalcPeople()" title="Víxla A og B" style="padding: 0.4rem 0.6rem; border-radius: 999px; color: var(--accent-gold); border-color: rgba(184,134,11,0.45);">⇄</button>
+        </div>
+        <div class="rel-calc-box">
+          <label for="rel-calc-search-b">Einstaklingur B</label>
+          <input type="text" id="rel-calc-search-b" autocomplete="off" placeholder="Leita að seinni einstaklingi..." oninput="filterRelCalcPicker('b', this.value)">
+          <input type="hidden" id="rel-calc-id-b" value="">
+          <div id="rel-calc-selected-b" class="rel-calc-selected-chip"></div>
+          <div id="rel-calc-list-b" class="saga-picker-list rel-calc-list"></div>
+        </div>
+      </div>
+
+      <div id="rel-calc-result" class="rel-calc-result">
+        <div style="text-align:center; color: var(--text-muted); font-size: 0.84rem; padding: 1.25rem 0.5rem;">
+          Veldu tvo einstaklinga hér að ofan til að sjá skyldleika, sameiginlega forfeður og leiðina á milli þeirra.
+        </div>
+      </div>
+    </div>
+    <div class="saga-dialog-footer">
+      <span style="font-size: 0.74rem; color: var(--text-muted);">Smelltu á nafn í niðurstöðu til að hoppa beint þangað.</span>
+      <button type="button" class="btn btn-secondary" onclick="closeRelationshipCalcModal()" style="margin-left: auto;">Loka</button>
+    </div>
   </dialog>
 
 </body>
