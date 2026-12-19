@@ -1030,6 +1030,8 @@ let treeViewState = {
   compactBranches: false,
   fullView: false,
   zoom: 1,
+  panX: 0,
+  panY: 0,
   mobile2D: false
 };
 
@@ -1060,115 +1062,221 @@ function formatLifespanCompact(person) {
   return '';
 }
 
+function is2DCameraActive() {
+  return window.innerWidth > 900 || treeViewState.mobile2D;
+}
+
+function syncCanvasCameraMode() {
+  const canvas = document.getElementById('interactive-tree-canvas');
+  if (!canvas) return;
+  canvas.classList.toggle('pan-camera-active', is2DCameraActive());
+}
+
 function applyTreeZoomTransform() {
   const inner = document.querySelector('#interactive-tree-canvas .st-zoom-stage');
   if (inner) {
-    if (CSS && CSS.supports && CSS.supports('zoom', '1')) {
-      inner.style.zoom = String(treeViewState.zoom);
-      inner.style.transform = '';
-    } else {
-      inner.style.zoom = '';
-      inner.style.transform = `scale(${treeViewState.zoom})`;
-      inner.style.transformOrigin = 'top left';
-    }
+    inner.style.zoom = '';
+    inner.style.transformOrigin = '0 0';
+    inner.style.transform = `translate3d(${Math.round(treeViewState.panX)}px, ${Math.round(treeViewState.panY)}px, 0) scale(${treeViewState.zoom})`;
   }
   const lbl = document.getElementById('tree-zoom-label');
   if (lbl) lbl.textContent = `${Math.round(treeViewState.zoom * 100)}%`;
 }
 
-window.adjustTreeZoom = function(delta) {
-  treeViewState.zoom = Math.max(0.35, Math.min(1.5, Math.round((treeViewState.zoom + delta) * 100) / 100));
+function zoomAtCanvasPoint(nextZoom, cx, cy) {
+  const clamped = Math.max(0.3, Math.min(2.0, Math.round(nextZoom * 100) / 100));
+  const oldZoom = treeViewState.zoom || 1;
+  if (clamped === oldZoom) return;
+  const ratio = clamped / oldZoom;
+  treeViewState.panX = cx - (cx - treeViewState.panX) * ratio;
+  treeViewState.panY = cy - (cy - treeViewState.panY) * ratio;
+  treeViewState.zoom = clamped;
   applyTreeZoomTransform();
+}
+
+window.adjustTreeZoom = function(delta) {
+  const canvas = document.getElementById('interactive-tree-canvas');
+  const cx = canvas ? canvas.clientWidth / 2 : 200;
+  const cy = canvas ? Math.min(canvas.clientHeight / 2, 220) : 180;
+  zoomAtCanvasPoint(treeViewState.zoom + delta, cx, cy);
 };
 
 window.fitTreeToScreen = function() {
+  syncCanvasCameraMode();
   const canvas = document.getElementById('interactive-tree-canvas');
   const stage = canvas && canvas.querySelector('.st-zoom-stage');
-  if (!canvas || !stage) {
+  if (!canvas || !stage || !is2DCameraActive()) {
     treeViewState.zoom = 1;
+    treeViewState.panX = 0;
+    treeViewState.panY = 0;
     applyTreeZoomTransform();
     return;
   }
-  const prevZoom = treeViewState.zoom;
-  stage.style.zoom = '1';
-  stage.style.transform = '';
-  const availW = Math.max(280, canvas.clientWidth - 20);
-  const naturalW = Math.max(stage.scrollWidth, 720);
-  const fit = Math.max(0.42, Math.min(1.0, Math.round((availW / naturalW) * 100) / 100));
-  treeViewState.zoom = window.innerWidth <= 900 ? fit : 1;
+  stage.style.transform = 'none';
+  const cw = Math.max(280, canvas.clientWidth);
+  const stageW = Math.max(stage.scrollWidth, stage.offsetWidth, 720);
+  const isMobile = window.innerWidth <= 900;
+  const targetZoom = isMobile
+    ? Math.max(0.38, Math.min(0.95, Math.round(((cw - 16) / stageW) * 100) / 100))
+    : Math.max(0.55, Math.min(1.0, Math.round(((cw - 32) / stageW) * 100) / 100));
+
+  treeViewState.zoom = targetZoom;
+  treeViewState.panX = Math.round((cw - stageW * targetZoom) / 2);
+  treeViewState.panY = 12;
   applyTreeZoomTransform();
-  requestAnimationFrame(() => {
-    const maxScrollX = canvas.scrollWidth - canvas.clientWidth;
-    if (maxScrollX > 0) canvas.scrollLeft = Math.round(maxScrollX / 2);
-  });
-  return prevZoom;
 };
 
 window.resetTreeZoom = function() {
-  if (window.innerWidth <= 900 && treeViewState.mobile2D) {
-    fitTreeToScreen();
-  } else {
-    treeViewState.zoom = 1;
-    applyTreeZoomTransform();
-  }
+  fitTreeToScreen();
 };
 
 let treePanPinchBound = false;
 function bindTreePanAndPinch() {
+  syncCanvasCameraMode();
   if (treePanPinchBound) return;
   const canvas = document.getElementById('interactive-tree-canvas');
   if (!canvas) return;
   treePanPinchBound = true;
 
-  let dragging = false;
-  let startX = 0, startY = 0, startSL = 0, startST = 0;
+  let justDragged = false;
+  let justDraggedTimer = null;
+  const markDragged = () => {
+    justDragged = true;
+    clearTimeout(justDraggedTimer);
+    justDraggedTimer = setTimeout(() => { justDragged = false; }, 160);
+  };
+
+  canvas.addEventListener('click', (e) => {
+    if (justDragged) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  let mDragging = false, mMoved = false;
+  let mStartX = 0, mStartY = 0, mStartPX = 0, mStartPY = 0;
+
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    if (e.target.closest('.st-node, button, summary, a, input')) return;
-    dragging = true;
-    startX = e.clientX;
-    startY = e.clientY;
-    startSL = canvas.scrollLeft;
-    startST = canvas.scrollTop;
-    canvas.classList.add('is-panning');
-  });
-  window.addEventListener('mousemove', (e) => {
-    if (!dragging) return;
-    canvas.scrollLeft = startSL - (e.clientX - startX);
-    canvas.scrollTop = startST - (e.clientY - startY);
-  });
-  window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    dragging = false;
-    canvas.classList.remove('is-panning');
+    if (!is2DCameraActive() || e.button !== 0) return;
+    if (e.target.closest('button, summary, input, a')) return;
+    mDragging = true;
+    mMoved = false;
+    mStartX = e.clientX;
+    mStartY = e.clientY;
+    mStartPX = treeViewState.panX;
+    mStartPY = treeViewState.panY;
   });
 
-  let pinchStartDist = 0;
-  let pinchStartZoom = 1;
+  window.addEventListener('mousemove', (e) => {
+    if (!mDragging) return;
+    const dx = e.clientX - mStartX;
+    const dy = e.clientY - mStartY;
+    if (!mMoved && Math.hypot(dx, dy) > 6) {
+      mMoved = true;
+      canvas.classList.add('is-panning');
+    }
+    if (mMoved) {
+      treeViewState.panX = mStartPX + dx;
+      treeViewState.panY = mStartPY + dy;
+      applyTreeZoomTransform();
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!mDragging) return;
+    mDragging = false;
+    canvas.classList.remove('is-panning');
+    if (mMoved) markDragged();
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    if (!is2DCameraActive()) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) {
+      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      zoomAtCanvasPoint(treeViewState.zoom * factor, e.clientX - rect.left, e.clientY - rect.top);
+    } else {
+      treeViewState.panX -= e.deltaX;
+      treeViewState.panY -= e.deltaY;
+      applyTreeZoomTransform();
+    }
+  }, { passive: false });
+
+  let tMode = null;
+  let tMoved = false;
+  let tStartX = 0, tStartY = 0, tStartPX = 0, tStartPY = 0;
+  let pStartDist = 0, pStartZoom = 1, pMidX = 0, pMidY = 0, pStartPX = 0, pStartPY = 0;
+
   const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 
   canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) {
-      pinchStartDist = touchDist(e.touches[0], e.touches[1]);
-      pinchStartZoom = treeViewState.zoom;
+    if (!is2DCameraActive()) return;
+    if (e.touches.length === 1) {
+      if (e.target.closest('button, summary, input, a')) {
+        tMode = null;
+        return;
+      }
+      tMode = 'pan';
+      tMoved = false;
+      tStartX = e.touches[0].clientX;
+      tStartY = e.touches[0].clientY;
+      tStartPX = treeViewState.panX;
+      tStartPY = treeViewState.panY;
+    } else if (e.touches.length === 2) {
+      tMode = 'pinch';
+      tMoved = true;
+      const rect = canvas.getBoundingClientRect();
+      pStartDist = touchDist(e.touches[0], e.touches[1]);
+      pStartZoom = treeViewState.zoom;
+      pStartPX = treeViewState.panX;
+      pStartPY = treeViewState.panY;
+      pMidX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
+      pMidY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
     }
   }, { passive: true });
 
   canvas.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && pinchStartDist > 10) {
-      e.preventDefault();
-      const dist = touchDist(e.touches[0], e.touches[1]);
-      const ratio = dist / pinchStartDist;
-      const next = Math.max(0.35, Math.min(1.5, Math.round(pinchStartZoom * ratio * 100) / 100));
-      if (Math.abs(next - treeViewState.zoom) >= 0.02) {
-        treeViewState.zoom = next;
+    if (!is2DCameraActive() || !tMode) return;
+    if (tMode === 'pan' && e.touches.length === 1) {
+      const dx = e.touches[0].clientX - tStartX;
+      const dy = e.touches[0].clientY - tStartY;
+      if (!tMoved && Math.hypot(dx, dy) > 6) {
+        tMoved = true;
+      }
+      if (tMoved) {
+        e.preventDefault();
+        treeViewState.panX = tStartPX + dx;
+        treeViewState.panY = tStartPY + dy;
         applyTreeZoomTransform();
       }
+    } else if (tMode === 'pinch' && e.touches.length === 2 && pStartDist > 10) {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const dist = touchDist(e.touches[0], e.touches[1]);
+      const curMidX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
+      const curMidY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
+      const nextZoom = Math.max(0.3, Math.min(2.0, Math.round(pStartZoom * (dist / pStartDist) * 100) / 100));
+      const ratio = nextZoom / pStartZoom;
+      treeViewState.zoom = nextZoom;
+      treeViewState.panX = curMidX - (pMidX - pStartPX) * ratio;
+      treeViewState.panY = curMidY - (pMidY - pStartPY) * ratio;
+      applyTreeZoomTransform();
     }
   }, { passive: false });
 
   canvas.addEventListener('touchend', (e) => {
-    if (e.touches.length < 2) pinchStartDist = 0;
+    if (tMoved) markDragged();
+    if (e.touches.length === 0) {
+      tMode = null;
+      tMoved = false;
+    } else if (e.touches.length === 1 && is2DCameraActive()) {
+      tMode = 'pan';
+      tStartX = e.touches[0].clientX;
+      tStartY = e.touches[0].clientY;
+      tStartPX = treeViewState.panX;
+      tStartPY = treeViewState.panY;
+    }
   }, { passive: true });
 }
 
@@ -1210,6 +1318,7 @@ window.toggleMobileTreeMode = function() {
   const canvas = document.getElementById('interactive-tree-canvas');
   if (card) card.classList.toggle('mobile-2d-active', treeViewState.mobile2D);
   if (canvas) canvas.classList.toggle('force-2d-tree', treeViewState.mobile2D);
+  syncCanvasCameraMode();
   const txt = document.getElementById('tree-mobile-mode-text');
   if (txt) txt.textContent = treeViewState.mobile2D ? 'Spjöld' : '2D tré';
   if (treeViewState.mobile2D) {
@@ -1217,6 +1326,8 @@ window.toggleMobileTreeMode = function() {
     requestAnimationFrame(() => fitTreeToScreen());
   } else {
     treeViewState.zoom = 1;
+    treeViewState.panX = 0;
+    treeViewState.panY = 0;
     applyTreeZoomTransform();
   }
 };
@@ -1607,9 +1718,12 @@ async function renderInteractiveTree() {
     container.innerHTML = desktopHtml + mobileHtml;
     container.classList.toggle('force-2d-tree', treeViewState.mobile2D);
     bindTreePanAndPinch();
-    if (window.innerWidth <= 900 && treeViewState.mobile2D && treeViewState.zoom === 1) {
+    if (is2DCameraActive()) {
       requestAnimationFrame(() => fitTreeToScreen());
     } else {
+      treeViewState.panX = 0;
+      treeViewState.panY = 0;
+      treeViewState.zoom = 1;
       applyTreeZoomTransform();
     }
     try { if (window.lucide) lucide.createIcons(); } catch(e) {}
@@ -1668,6 +1782,9 @@ function toggleMaximizeTree(forceState) {
   if (icon) {
     icon.setAttribute('data-lucide', next ? 'minimize-2' : 'maximize-2');
     try { if (window.lucide) lucide.createIcons(); } catch(e){}
+  }
+  if (is2DCameraActive()) {
+    requestAnimationFrame(() => fitTreeToScreen());
   }
 }
 window.toggleMaximizeTree = toggleMaximizeTree;

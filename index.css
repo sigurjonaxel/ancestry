@@ -3093,9 +3093,8 @@ body.tree-fullview-open {
   min-height: 360px;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-x pan-y;
+  touch-action: pan-y;
   overscroll-behavior: contain;
-  cursor: grab;
   border-radius: 12px;
   border: 1px solid rgba(184, 134, 11, 0.18);
   padding: 1.25rem 1rem 1.75rem;
@@ -3104,10 +3103,26 @@ body.tree-fullview-open {
     radial-gradient(circle at 50% 0%, rgba(212, 160, 23, 0.1), transparent 55%),
     radial-gradient(rgba(212, 160, 23, 0.12) 1px, transparent 1px);
   background-size: 100% 100%, 22px 22px;
+  position: relative;
+}
+
+.saga-tree-canvas.pan-camera-active {
+  overflow: hidden !important;
+  touch-action: none !important;
+  cursor: grab;
+  padding: 0 !important;
+}
+
+.saga-tree-canvas.pan-camera-active .st-zoom-stage {
+  width: max-content !important;
+  min-width: 780px;
+  padding: 1.25rem 1.5rem 2.5rem;
+  will-change: transform;
+  transition: none !important;
 }
 
 .saga-tree-canvas.is-panning {
-  cursor: grabbing;
+  cursor: grabbing !important;
   user-select: none;
 }
 
