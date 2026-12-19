@@ -339,19 +339,57 @@ function applyLocalOverrides(data) {
 
   try {
     const edits = loadLocalEdits();
-    // 1. Created people
+    const normStr = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const phonFirst = (s) => (normStr(s).split(' ')[0] || '').replace(/^au/, 'a');
+    const idRemap = {};
+
+    // 1. Created people (auto-deduplicate legacy localStorage entries against canonical DB/cloud records)
     for (const [pid, pObj] of Object.entries(edits.created_people || {})) {
-      if (!data.people.some(p => p.id === pid)) {
+      if (data.people.some(p => p.id === pid)) continue;
+      const pName = normStr(pObj && pObj.name);
+      const pFirst = phonFirst(pObj && pObj.name);
+      const pTree = (pObj && pObj.tree_id) || 'sigurjon';
+      const pYear = String((pObj && pObj.birth_year) || '').trim();
+
+      // Find any partner/relative IDs this local person was linked to
+      const linkedPartners = new Set(
+        (edits.added_relations || [])
+          .filter(ar => ar.relation_type === 'spouse' && (ar.person_id === pid || ar.related_id === pid))
+          .map(ar => ar.person_id === pid ? ar.related_id : ar.person_id)
+      );
+
+      const canonical = pName ? data.people.find(p => {
+        if (p.tree_id !== pTree) return false;
+        const cName = normStr(p.name);
+        const cYear = String(p.birth_year || '').trim();
+        if (cName === pName && (!pYear || !cYear || cYear === pYear)) return true;
+        if (pYear && cYear === pYear && pFirst && phonFirst(p.name) === pFirst) return true;
+        if (linkedPartners.size > 0 && pFirst && phonFirst(p.name) === pFirst) {
+          const sharesSpouse = (data.relations || []).some(r =>
+            r.tree_id === pTree && r.relation_type === 'spouse' &&
+            ((r.person_id === p.id && linkedPartners.has(r.related_id)) ||
+             (r.related_id === p.id && linkedPartners.has(r.person_id)))
+          );
+          if (sharesSpouse) return true;
+        }
+        return false;
+      }) : null;
+      if (canonical) {
+        idRemap[pid] = canonical.id;
+      } else {
         data.people.push(Object.assign({}, pObj));
       }
     }
+    const resolveId = (id) => idRemap[id] || id;
+
     // 2. Updated people
     for (const [pid, patch] of Object.entries(edits.updated_people || {})) {
-      const person = data.people.find(p => p.id === pid || p.id === `@${pid}@`);
+      const targetId = resolveId(pid);
+      const person = data.people.find(p => p.id === targetId || p.id === `@${targetId}@`);
       if (person) Object.assign(person, patch);
     }
     // 3. Deleted people
-    const delSet = new Set(edits.deleted_people || []);
+    const delSet = new Set((edits.deleted_people || []).map(resolveId));
     if (delSet.size > 0) {
       data.people = data.people.filter(p => !delSet.has(p.id));
       data.relations = (data.relations || []).filter(r => !delSet.has(r.person_id) && !delSet.has(r.related_id));
@@ -359,17 +397,22 @@ function applyLocalOverrides(data) {
     }
     // 4. Removed relations
     for (const rr of (edits.removed_relations || [])) {
+      const p1 = resolveId(rr.person_id);
+      const p2 = resolveId(rr.related_id);
       data.relations = (data.relations || []).filter(r =>
-        !(r.person_id === rr.person_id && r.related_id === rr.related_id && (!rr.relation_type || r.relation_type === rr.relation_type))
+        !(r.person_id === p1 && r.related_id === p2 && (!rr.relation_type || r.relation_type === rr.relation_type))
       );
     }
     // 5. Added relations
     data.relations = data.relations || [];
     for (const ar of (edits.added_relations || [])) {
+      const p1 = resolveId(ar.person_id);
+      const p2 = resolveId(ar.related_id);
+      if (p1 === p2) continue;
       const exists = data.relations.some(r =>
-        r.tree_id === ar.tree_id && r.person_id === ar.person_id && r.related_id === ar.related_id && r.relation_type === ar.relation_type
+        r.tree_id === ar.tree_id && r.person_id === p1 && r.related_id === p2 && r.relation_type === ar.relation_type
       );
-      if (!exists) data.relations.push(Object.assign({}, ar));
+      if (!exists) data.relations.push(Object.assign({}, ar, { person_id: p1, related_id: p2 }));
     }
     // 6. Sources
     const delSrc = new Set(edits.deleted_sources || []);
