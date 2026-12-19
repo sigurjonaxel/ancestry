@@ -192,6 +192,13 @@ function applyCloudState(data, cloudState) {
       if (data.ai_research_queue) {
         delete data.ai_research_queue[op.person_id];
       }
+    } else if (op.op === 'request_ib_trace' && op.trace_key) {
+      data.ib_trace_queue = data.ib_trace_queue || {};
+      data.ib_trace_queue[op.trace_key] = op;
+    } else if (op.op === 'complete_ib_trace' && op.trace_key) {
+      if (data.ib_trace_queue) {
+        delete data.ib_trace_queue[op.trace_key];
+      }
     }
   }
 
@@ -228,6 +235,19 @@ async function syncAvatarToCloud(personId, dataUrl) {
   }
   return false;
 }
+
+window.SAGA_IS_IB_TRACE_QUEUED = function(idA, idB) {
+  const pair = [String(idA || '').replace(/@/g, '').trim(), String(idB || '').replace(/@/g, '').trim()].sort();
+  if (!pair[0] || !pair[1]) return false;
+  const key = `${pair[0]}__${pair[1]}`;
+  if (STATIC_DATA && STATIC_DATA.ib_trace_queue && STATIC_DATA.ib_trace_queue[key]) return true;
+  try {
+    const localQ = JSON.parse(localStorage.getItem('saga_ib_trace_queue') || '{}');
+    return Boolean(localQ[key]);
+  } catch (e) {
+    return false;
+  }
+};
 
 window.SAGA_IS_AI_QUEUED = function(personId) {
   const cleanId = String(personId || '').replace(/@/g, '').trim();
@@ -1233,14 +1253,65 @@ window.fetch = async function(resource, init) {
         return new Response(JSON.stringify({ status: 'ok', articles }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
+      if (path.endsWith('/api/request_ib_trace')) {
+        const body = parseJsonBody();
+        const idA = String(body.person_a_id || '').replace(/@/g, '').trim();
+        const idB = String(body.person_b_id || '').replace(/@/g, '').trim();
+        if (!idA || !idB || idA === idB) {
+          return new Response(JSON.stringify({ error: 'Veldu tvo ólíka einstaklinga.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        const pair = [idA, idB].sort();
+        const traceKey = `${pair[0]}__${pair[1]}`;
+        const opPayload = {
+          op: 'request_ib_trace',
+          trace_key: traceKey,
+          person_a_id: idA,
+          person_a_name: String(body.person_a_name || '').trim(),
+          person_a_year: String(body.person_a_year || '').trim(),
+          person_a_tree: String(body.person_a_tree || '').trim(),
+          person_b_id: idB,
+          person_b_name: String(body.person_b_name || '').trim(),
+          person_b_year: String(body.person_b_year || '').trim(),
+          person_b_tree: String(body.person_b_tree || '').trim(),
+          requested_at: new Date().toISOString()
+        };
+        data.ib_trace_queue = data.ib_trace_queue || {};
+        data.ib_trace_queue[traceKey] = opPayload;
+        try {
+          const localQ = JSON.parse(localStorage.getItem('saga_ib_trace_queue') || '{}');
+          localQ[traceKey] = opPayload;
+          localStorage.setItem('saga_ib_trace_queue', JSON.stringify(localQ));
+        } catch (e) {}
+        const cloudOk = await syncOpToCloud(opPayload);
+        return new Response(JSON.stringify({
+          status: 'queued',
+          trace_key: traceKey,
+          cloud_synced: Boolean(cloudOk),
+          message: cloudOk
+            ? `☁️ Íslendingabókar-rakning fyrir ${opPayload.person_a_name} ↔ ${opPayload.person_b_name} sett í biðröð á p50!`
+            : `Rakning skráð í vafra (${opPayload.person_a_name} ↔ ${opPayload.person_b_name}).`
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       if (path.endsWith('/api/tree_graph')) {
-        const treeId = u.searchParams.get('tree_id') || 'sigurjon';
+        const treeId = u.searchParams.get('tree_id') || u.searchParams.get('tree') || 'sigurjon';
+        if (treeId === 'all') {
+          const people = (data.people || []).map(p => ({
+            id: p.id, tree_id: p.tree_id, name: p.name, sex: p.sex,
+            birth_year: p.birth_year, death_year: p.death_year,
+            birth_date: p.birth_date, death_date: p.death_date
+          }));
+          const relations = (data.relations || []).map(r => ({
+            tree_id: r.tree_id, person_id: r.person_id, related_id: r.related_id, relation_type: r.relation_type
+          }));
+          return new Response(JSON.stringify({ status: 'ok', tree_id: 'all', people, relations }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
         const people = (data.people || [])
           .filter(p => p.tree_id === treeId)
-          .map(p => ({ id: p.id, name: p.name, sex: p.sex, birth_year: p.birth_year, death_year: p.death_year }));
+          .map(p => ({ id: p.id, tree_id: p.tree_id, name: p.name, sex: p.sex, birth_year: p.birth_year, death_year: p.death_year, birth_date: p.birth_date, death_date: p.death_date }));
         const relations = (data.relations || [])
           .filter(r => r.tree_id === treeId)
-          .map(r => ({ person_id: r.person_id, related_id: r.related_id, relation_type: r.relation_type }));
+          .map(r => ({ tree_id: r.tree_id, person_id: r.person_id, related_id: r.related_id, relation_type: r.relation_type }));
         return new Response(JSON.stringify({ status: 'ok', tree_id: treeId, people, relations }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 

@@ -4727,3 +4727,70 @@ details.st-m-section[open] > summary.st-m-header::after {
   opacity: 0.72;
   border-right: 2px dashed rgba(255, 255, 255, 0.55);
 }
+
+/* Cross-tree badges & Íslendingabók trace actions inside Relationship Calculator */
+.rel-tree-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  min-width: 17px;
+  height: 15px;
+  border-radius: 4px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  flex-shrink: 0;
+}
+
+.rel-tree-badge.sig {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.rel-tree-badge.loa {
+  background: rgba(244, 114, 182, 0.18);
+  color: #f9a8d4;
+  border: 1px solid rgba(244, 114, 182, 0.35);
+}
+
+.rel-tree-badge.both {
+  background: rgba(234, 179, 8, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(234, 179, 8, 0.48);
+}
+
+.rel-ib-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding-top: 0.55rem;
+  margin-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rel-ib-btn {
+  flex: 1 1 210px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0.45rem 0.7rem !important;
+  font-size: 0.76rem !important;
+  font-weight: 600;
+  text-decoration: none;
+  border-color: rgba(184, 134, 11, 0.45) !important;
+  background: rgba(184, 134, 11, 0.14) !important;
+  color: #f6e09a !important;
+}
+
+.rel-ib-btn:hover {
+  background: rgba(184, 134, 11, 0.26) !important;
+}
+
+.rel-ib-btn.queued {
+  border-color: rgba(34, 197, 94, 0.55) !important;
+  background: rgba(34, 197, 94, 0.16) !important;
+  color: #86efac !important;
+}

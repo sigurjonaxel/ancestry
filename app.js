@@ -307,7 +307,7 @@ function renderPeopleList(people) {
     return `
       <div class="person-item ${isSelected ? 'active' : ''}" onclick="selectPerson('${p.id}')">
         <div class="person-avatar-small">
-          ${p.avatar_url ? `<img src="${p.avatar_url.startsWith('images/') ? '/api/proxy_image?url=' + encodeURIComponent(p.avatar_url) : p.avatar_url}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : '<i data-lucide="user"></i>'}
+          ${p.avatar_url ? `<img src="${p.avatar_url.startsWith('images/') ? './' + p.avatar_url : p.avatar_url}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : '<i data-lucide="user"></i>'}
         </div>
         <div class="person-info">
           <div class="person-name">${displayName}</div>
@@ -574,6 +574,21 @@ function renderPersonProfile(details) {
     }
   }
 
+  const aiBtn = document.getElementById('btn-run-ai-research');
+  if (aiBtn && typeof window.SAGA_IS_AI_QUEUED === 'function') {
+    if (window.SAGA_IS_AI_QUEUED(p.id)) {
+      aiBtn.innerHTML = '<i data-lucide="check-circle" style="width: 16px; height: 16px;"></i> ✓ Í AI rannsóknarbiðröð (p50)';
+      aiBtn.style.background = 'rgba(72, 187, 120, 0.2)';
+      aiBtn.style.color = '#9ae6b4';
+      aiBtn.style.borderColor = 'rgba(72, 187, 120, 0.5)';
+    } else {
+      aiBtn.innerHTML = '<i data-lucide="sparkles" style="width: 16px; height: 16px;"></i> ☁️ Óska eftir AI leit (p50)';
+      aiBtn.style.background = 'var(--accent-gold)';
+      aiBtn.style.color = 'black';
+      aiBtn.style.borderColor = 'var(--accent-gold)';
+    }
+  }
+
   // Also populate Tab 2: Biography & Format
   const formattedBioTextarea = document.getElementById('formatted-bio-text');
   if (formattedBioTextarea && p.notes) {
@@ -586,9 +601,10 @@ function renderPersonProfile(details) {
   if (avatarImg && avatarIcon) {
     const btnRemove = document.getElementById('btn-remove-avatar');
     if (p.avatar_url) {
-      avatarImg.src = p.avatar_url.startsWith('images/') ? `/api/proxy_image?url=${encodeURIComponent(p.avatar_url)}` : p.avatar_url;
+      avatarImg.src = p.avatar_url.startsWith('images/') ? `./${p.avatar_url}` : p.avatar_url;
       avatarImg.style.display = 'block';
       avatarIcon.style.display = 'none';
+      avatarImg.onerror = () => { avatarImg.style.display='none'; avatarIcon.style.display='block'; };
       if (p.avatar_verified) {
         avatarImg.title = "✓ Staðfest prófílmynd (Læst)";
       }
@@ -637,9 +653,9 @@ function renderConfirmedSources(sources) {
   gallery.innerHTML = sources.map(s => {
     const hasImage = s.image_url || s.local_path;
     const imgSrc = s.local_path
-      ? (s.local_path.startsWith('images/') ? `/api/proxy_image?url=${encodeURIComponent(s.local_path)}` : s.local_path)
+      ? (s.local_path.startsWith('images/') ? `./${encodeURIComponent(s.local_path)}` : s.local_path)
       : (s.image_url
-        ? (s.image_url.startsWith('images/') ? `/api/proxy_image?url=${encodeURIComponent(s.image_url)}` : s.image_url)
+        ? (s.image_url.startsWith('images/') ? `./${encodeURIComponent(s.image_url)}` : s.image_url)
         : null);
     
     const domain = s.link ? (() => { try { return new URL(s.link).hostname.replace('www.',''); } catch(e) { return ''; } })() : '';
@@ -833,7 +849,7 @@ function renderAISuggestions(suggestions, personId) {
 
 function renderSingleSuggestionCard(sug, isRejected) {
   const imgPath = sug.local_path || sug.image_url;
-  const proxyImg = imgPath ? `/api/proxy_image?url=${encodeURIComponent(imgPath)}` : null;
+  const proxyImg = imgPath ? `./${encodeURIComponent(imgPath)}` : null;
 
   return `
     <div style="background: rgba(13,15,18,0.6); padding: 1rem; border-radius: 8px; border: 1px solid ${isRejected ? 'rgba(255,255,255,0.08)' : 'rgba(184,134,11,0.25)'}; position: relative;">
@@ -918,25 +934,36 @@ window.runAIResearch = async function() {
   const btn = document.getElementById('btn-run-ai-research');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader-2" class="spin"></i> Leitar með Google AI...';
-    lucide.createIcons();
+    btn.innerHTML = '<i data-lucide="loader-2" class="spin"></i> Sendir beiðni í skýið...';
+    try { lucide.createIcons(); } catch (e) {}
   }
 
+  let wasQueued = false;
   try {
     const res = await fetch(`/api/run_scraper?id=${p.id}&name=${encodeURIComponent(p.name)}&birth=${p.birth_year || ''}`);
     if (!res.ok) throw new Error("Villa við leit.");
     const data = await res.json();
-    state.personDetails = data.details;
-    renderPersonProfile(data.details);
-    showToast("Google AI leit lokið og uppfært!");
+    wasQueued = Boolean(data.queued);
+    if (data.details) {
+      state.personDetails = data.details;
+      renderPersonProfile(data.details);
+    }
+    showToast(data.message || "Google AI leit lokið og uppfært!");
   } catch (err) {
     console.error("AI Research Error:", err);
     showToast("Villa kom upp við AI leit: " + err.message);
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i data-lucide="sparkles"></i> Keyra Google AI leit';
-      lucide.createIcons();
+      if (wasQueued || (typeof window.SAGA_IS_AI_QUEUED === 'function' && window.SAGA_IS_AI_QUEUED(p.id))) {
+        btn.innerHTML = '<i data-lucide="check-circle" style="width: 16px; height: 16px;"></i> ✓ Í AI rannsóknarbiðröð (p50)';
+        btn.style.background = 'rgba(72, 187, 120, 0.2)';
+        btn.style.color = '#9ae6b4';
+        btn.style.borderColor = 'rgba(72, 187, 120, 0.5)';
+      } else {
+        btn.innerHTML = '<i data-lucide="sparkles" style="width: 16px; height: 16px;"></i> ☁️ Óska eftir AI leit (p50)';
+      }
+      try { lucide.createIcons(); } catch (e) {}
     }
   }
 };
@@ -1171,6 +1198,7 @@ function bindTreePanAndPinch() {
     justDraggedTimer = setTimeout(() => { justDragged = false; }, 160);
   };
 
+  // Block accidental card taps right after panning
   canvas.addEventListener('click', (e) => {
     if (justDragged) {
       e.preventDefault();
@@ -1178,6 +1206,7 @@ function bindTreePanAndPinch() {
     }
   }, true);
 
+  // Desktop mouse drag-to-pan (works anywhere on canvas, even starting over a card)
   let mDragging = false, mMoved = false;
   let mStartX = 0, mStartY = 0, mStartPX = 0, mStartPY = 0;
 
@@ -1214,6 +1243,7 @@ function bindTreePanAndPinch() {
     if (mMoved) markDragged();
   });
 
+  // Desktop wheel pan & pinch/ctrl-wheel zoom
   canvas.addEventListener('wheel', (e) => {
     if (!is2DCameraActive()) return;
     e.preventDefault();
@@ -1228,7 +1258,8 @@ function bindTreePanAndPinch() {
     }
   }, { passive: false });
 
-  let tMode = null;
+  // Android / iOS Touch: 1-finger 360° pan + 2-finger focal-point pinch-to-zoom
+  let tMode = null; // 'pan' | 'pinch'
   let tMoved = false;
   let tStartX = 0, tStartY = 0, tStartPX = 0, tStartPY = 0;
   let pStartDist = 0, pStartZoom = 1, pMidX = 0, pMidY = 0, pStartPX = 0, pStartPY = 0;
@@ -1743,9 +1774,12 @@ async function renderInteractiveTree() {
     const ggpCount = ggpList.length;
     const ggpOpenAttr = (!treeViewState.compactBranches && (treeViewState.fullView || ggpCount > 0)) ? 'open' : '';
 
+    // 1. DESKTOP / 2D PEDIGREE TREE (4 Generations Up + Children + Siblings)
     let desktopHtml = `
       <div class="tree-container-desktop st-zoom-stage">
+
         ${ggpCount > 0 ? `
+          <!-- Generation -3: Langafar & Langömmur (Collapsible) -->
           <details class="st-branch-group st-ggp-group" data-secondary-branch="true" ${ggpOpenAttr}>
             <summary class="st-branch-summary">
               <span class="st-branch-label">🏛️ Langafar & Langömmur <span class="st-count-pill">${ggpCount}/8</span></span>
@@ -1773,6 +1807,8 @@ async function renderInteractiveTree() {
             </div>
           </details>
         ` : ''}
+        
+        <!-- Generation -2: Afar & Ömmur (Collapsible) -->
         <details class="st-branch-group" data-secondary-branch="true" ${gpOpenAttr}>
           <summary class="st-branch-summary">
             <span class="st-branch-label">👵👴 Afar & Ömmur <span class="st-count-pill">${gpCount}/4</span></span>
@@ -1793,6 +1829,7 @@ async function renderInteractiveTree() {
           </div>
         </details>
 
+        <!-- Generation -1: Foreldrar -->
         <div class="st-gen-block">
           <div class="st-gen-title st-gen-gold">👨‍👩‍👦 Foreldrar</div>
           <div class="st-parents-row">
@@ -1804,6 +1841,7 @@ async function renderInteractiveTree() {
 
         <div class="st-connector-stem gold"></div>
 
+        <!-- Generation 0: Focus Person & Spouses -->
         <div class="st-focus-stage">
           ${renderNode(p, 'Valin persóna', true)}
           ${spouses.length > 0 ? `
@@ -1819,6 +1857,7 @@ async function renderInteractiveTree() {
           `}
         </div>
 
+        <!-- Generation +1: Children (Collapsible) -->
         <div class="st-connector-stem ${children.length > 0 ? 'gold' : ''}"></div>
         <details class="st-branch-group" open>
           <summary class="st-branch-summary">
@@ -1832,6 +1871,7 @@ async function renderInteractiveTree() {
           ` : '<div class="st-empty-hint">Engin börn skráð í þessari grein.</div>'}
         </details>
 
+        <!-- Generation 0: Siblings (Collapsible) -->
         <details class="st-branch-group" data-secondary-branch="true" ${sibOpenAttr}>
           <summary class="st-branch-summary">
             <span class="st-branch-label">👫 Systkini <span class="st-count-pill">${siblings.length}</span></span>
@@ -1846,6 +1886,7 @@ async function renderInteractiveTree() {
       </div>
     `;
 
+    // 2. MOBILE FLOW (Collapsible Generation Sections with Polished Cards)
     const grandList = [
       pGrandParents.ff ? { p: pGrandParents.ff, r: 'Föðurafi' } : null,
       pGrandParents.fm ? { p: pGrandParents.fm, r: 'Föðuramma' } : null,
@@ -1855,6 +1896,7 @@ async function renderInteractiveTree() {
 
     let mobileHtml = `
       <div class="tree-container-mobile">
+        <!-- Focus Person -->
         <div class="st-m-section st-m-focus-box">
           <div class="st-m-header">
             <span class="st-m-title"><i data-lucide="user-check" style="width:14px;height:14px;"></i> Valin persóna</span>
@@ -1865,6 +1907,7 @@ async function renderInteractiveTree() {
           </div>
         </div>
 
+        <!-- Foreldrar -->
         <details class="st-m-section" open>
           <summary class="st-m-header">
             <span class="st-m-title"><i data-lucide="users" style="width:14px;height:14px;"></i> Foreldrar</span>
@@ -1875,6 +1918,7 @@ async function renderInteractiveTree() {
           </div>
         </details>
 
+        <!-- Makar -->
         <details class="st-m-section" open>
           <summary class="st-m-header">
             <span class="st-m-title"><i data-lucide="heart" style="width:14px;height:14px;"></i> Maki <span class="st-count-pill">${spouses.length}</span></span>
@@ -1885,6 +1929,7 @@ async function renderInteractiveTree() {
           </div>
         </details>
 
+        <!-- Börn -->
         <details class="st-m-section" open>
           <summary class="st-m-header">
             <span class="st-m-title"><i data-lucide="baby" style="width:14px;height:14px;"></i> Börn <span class="st-count-pill">${children.length}</span></span>
@@ -1895,6 +1940,7 @@ async function renderInteractiveTree() {
           </div>
         </details>
 
+        <!-- Systkini -->
         <details class="st-m-section" data-secondary-branch="true" ${sibOpenAttr}>
           <summary class="st-m-header">
             <span class="st-m-title"><i data-lucide="user-plus" style="width:14px;height:14px;"></i> Systkini <span class="st-count-pill">${siblings.length}</span></span>
@@ -1905,6 +1951,7 @@ async function renderInteractiveTree() {
           </div>
         </details>
 
+        <!-- Afar & Ömmur -->
         ${grandList.length > 0 ? `
           <details class="st-m-section" data-secondary-branch="true" ${gpOpenAttr}>
             <summary class="st-m-header">
@@ -1916,8 +1963,9 @@ async function renderInteractiveTree() {
           </details>
         ` : ''}
 
+        <!-- Langafar & Langömmur -->
         ${ggpCount > 0 ? `
-          <details class="st-m-section" data-secondary-branch="true">
+          <details class="st-m-section" data-secondary-branch="true" ${treeViewState.compactBranches ? '' : ''}>
             <summary class="st-m-header">
               <span class="st-m-title"><i data-lucide="landmark" style="width:14px;height:14px;"></i> Langafar & Langömmur <span class="st-count-pill">${ggpCount}/8</span></span>
             </summary>
@@ -2940,6 +2988,58 @@ if (document.readyState === 'loading') {
   wireDialogLightDismiss();
 }
 
+window.updateCloudSyncIndicator = function(status) {
+  const pill = document.getElementById('cloud-sync-pill');
+  const hdrBtn = document.getElementById('header-cloud-sync-btn');
+  const hdrTxt = document.getElementById('header-cloud-sync-text');
+
+  const applyStyle = (el, textEl, label, bg, border, color, title) => {
+    if (!el) return;
+    if (textEl) textEl.textContent = label;
+    else el.textContent = label;
+    el.style.display = 'inline-flex';
+    el.style.background = bg;
+    el.style.borderColor = border;
+    el.style.color = color;
+    if (title) el.title = title;
+  };
+
+  if (status === 'connected') {
+    applyStyle(pill, null, '☁️ Skýjatengt', 'rgba(56,161,105,0.18)', 'rgba(56,161,105,0.45)', '#9ae6b4', 'Allar breytingar vistast sjálfkrafa í skýið (dulkóðað)');
+    applyStyle(hdrBtn, hdrTxt, '☁️ Ský', 'rgba(56,161,105,0.2)', 'rgba(56,161,105,0.55)', '#9ae6b4', 'Skýjatengt — smelltu til að samstilla breytingar frá öðrum tækjum núna');
+  } else if (status === 'connecting') {
+    applyStyle(pill, null, '☁️ Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.4)', 'var(--accent-gold)');
+    applyStyle(hdrBtn, hdrTxt, '☁️ Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.45)', 'var(--accent-gold)');
+  } else if (status === 'offline') {
+    applyStyle(pill, null, '☁️ Ótengt', 'rgba(229,62,62,0.14)', 'rgba(229,62,62,0.45)', '#feb2b2', 'Skýjatenging óvirk — breytingar vistast í vafra');
+    applyStyle(hdrBtn, hdrTxt, '☁️ Ótengt', 'rgba(229,62,62,0.16)', 'rgba(229,62,62,0.5)', '#feb2b2', 'Smelltu til að reyna aftur tengingu við skýið');
+  }
+};
+
+window.syncCloudNow = async function() {
+  if (typeof window.syncSagaFromCloudNow !== 'function') {
+    showToast('Skýjasamstilling er aðeins virk í vefútgáfu (GitHub Pages).');
+    return;
+  }
+  const hdrTxt = document.getElementById('header-cloud-sync-text');
+  if (hdrTxt) hdrTxt.textContent = '☁️ Samstilli...';
+  const res = await window.syncSagaFromCloudNow();
+  if (res && res.ok) {
+    await refreshPeopleListFromApi();
+    if (state.selectedPersonId) {
+      await selectPerson(state.selectedPersonId);
+    }
+    showToast(`☁️ Samstillt við skýið! (${res.opsCount} breytingar, ${res.avatarsCount} myndir)`);
+  } else {
+    showToast('☁️ Gat ekki samstillt: ' + ((res && res.error) || 'Óþekkt villa'));
+  }
+};
+
+// Apply initial status if cloud_sync finished before app.js ran
+if (window.SAGA_CLOUD_STATUS) {
+  window.updateCloudSyncIndicator(window.SAGA_CLOUD_STATUS);
+}
+
 window.updateLocalEditsBadge = function() {
   const btn = document.getElementById('btn-export-local-edits');
   const clearBtn = document.getElementById('btn-clear-local-edits');
@@ -3576,28 +3676,95 @@ window.deleteSourceFromDialog = async function() {
 
 // ============================================================
 // RELATIONSHIP & COMMON ANCESTOR CALCULATOR ("Hvernig erum við skyld?")
+// Supports unified cross-tree tracing (sigurjon + loa = 1,528+) + Íslendingabók deep-link & p50 cloud trace queue
 // ============================================================
 
-let relCalcGraphCache = { treeId: null, peopleMap: new Map(), parentsMap: new Map(), adjMap: new Map(), peopleList: [] };
+const KNOWN_IB_IND_IDS = {
+  'I212097023483': '6980228',
+  'I_ADD_100': '6980228',
+  'I272771958737': '8145598',
+  'I_ADD_LOA_I212097023483': '8145598',
+  'I212565598633': '14724031',
+  'I_IB_loa_14724031': '14724031',
+  'I212565598447': '11905983',
+  'I_IB_loa_11905983': '11905983',
+  'I212565201202': '1757038',
+  'I212565201805': '11808379',
+  'I212565580541': '2961019',
+  'I212565583779': '6041211',
+  'I212565598395': '4107199'
+};
 
-async function loadRelCalcGraph() {
-  const treeId = getActiveTreeId();
-  const res = await fetch(`/api/tree_graph?tree_id=${encodeURIComponent(treeId)}`);
+// Known cross-tree duplicate identities (secondaryId -> canonicalId)
+const CROSS_TREE_BRIDGES = {
+  'I_ADD_100': 'I212097023483',                  // Sigurjón Axel Guðjónsson
+  'I_ADD_LOA_I212097023483': 'I272771958737',    // Ólafía Rósbjörg Ingólfsdóttir
+  'I_IB_loa_14724031': 'I212565598633',          // Hallur „ríki“ Þorleifsson (1762–1825)
+  'I_IB_loa_11905983': 'I212565598447'           // Vilborg Benediktsdóttir (1765–1833)
+};
+
+function getIbIndIdForPerson(pid) {
+  if (!pid) return null;
+  if (KNOWN_IB_IND_IDS[pid]) return KNOWN_IB_IND_IDS[pid];
+  const m = String(pid).match(/^I_IB_(?:sigurjon|loa)_(\d+)$/);
+  return m ? m[1] : null;
+}
+
+let relCalcScope = 'all';
+let relCalcGraphCache = { treeId: null, peopleMap: new Map(), parentsMap: new Map(), adjMap: new Map(), peopleList: [], aliasMap: new Map() };
+
+function resolveRelCalcId(id) {
+  return (relCalcGraphCache.aliasMap && relCalcGraphCache.aliasMap.get(id)) || id;
+}
+
+async function loadRelCalcGraph(scope) {
+  const targetScope = scope || relCalcScope || 'all';
+  relCalcScope = targetScope;
+  const res = await fetch(`/api/tree_graph?tree_id=${encodeURIComponent(targetScope)}`);
   if (!res.ok) throw new Error('Gat ekki sótt ættartré');
   const data = await res.json();
+
+  const aliasMap = new Map();
+  if (targetScope === 'all') {
+    for (const [sec, canon] of Object.entries(CROSS_TREE_BRIDGES)) {
+      aliasMap.set(sec, canon);
+    }
+    // Also bridge any identical numeric I_IB_<tree>_<digits> across trees
+    const seenIbNum = new Map();
+    for (const p of (data.people || [])) {
+      const num = getIbIndIdForPerson(p.id);
+      if (!num || aliasMap.has(p.id)) continue;
+      if (seenIbNum.has(num)) {
+        aliasMap.set(p.id, seenIbNum.get(num));
+      } else {
+        seenIbNum.set(num, p.id);
+      }
+    }
+  }
+  const canonOf = (id) => aliasMap.get(id) || id;
 
   const peopleMap = new Map();
   const parentsMap = new Map();
   const adjMap = new Map();
 
   (data.people || []).forEach(p => {
-    peopleMap.set(p.id, p);
-    parentsMap.set(p.id, new Set());
-    adjMap.set(p.id, []);
+    const cid = canonOf(p.id);
+    if (!peopleMap.has(cid)) {
+      const merged = Object.assign({}, p, { id: cid, trees: new Set([p.tree_id || targetScope]) });
+      peopleMap.set(cid, merged);
+      parentsMap.set(cid, new Set());
+      adjMap.set(cid, []);
+    } else {
+      const ex = peopleMap.get(cid);
+      if (p.tree_id) ex.trees.add(p.tree_id);
+      if (!ex.birth_year && p.birth_year) ex.birth_year = p.birth_year;
+      if (!ex.death_year && p.death_year) ex.death_year = p.death_year;
+      if (!ex.sex && p.sex) ex.sex = p.sex;
+    }
   });
 
   const addAdj = (u, v, type) => {
-    if (!adjMap.has(u) || !peopleMap.has(v)) return;
+    if (u === v || !adjMap.has(u) || !peopleMap.has(v)) return;
     const arr = adjMap.get(u);
     if (!arr.some(e => e.to === v && e.type === type)) {
       arr.push({ to: v, type });
@@ -3605,8 +3772,8 @@ async function loadRelCalcGraph() {
   };
 
   (data.relations || []).forEach(r => {
-    const a = r.person_id, b = r.related_id, t = r.relation_type;
-    if (!peopleMap.has(a) || !peopleMap.has(b)) return;
+    const a = canonOf(r.person_id), b = canonOf(r.related_id), t = r.relation_type;
+    if (a === b || !peopleMap.has(a) || !peopleMap.has(b)) return;
     if (t === 'father' || t === 'mother') {
       parentsMap.get(a).add(b);
       addAdj(a, b, t);
@@ -3623,28 +3790,71 @@ async function loadRelCalcGraph() {
   });
 
   relCalcGraphCache = {
-    treeId,
+    treeId: targetScope,
     peopleMap,
     parentsMap,
     adjMap,
+    aliasMap,
     peopleList: Array.from(peopleMap.values()).sort((x, y) => (x.name || '').localeCompare(y.name || '', 'is'))
   };
   return relCalcGraphCache;
 }
 
-window.openRelationshipCalcModal = async function() {
+function syncRelCalcScopePills() {
+  ['all', 'sigurjon', 'loa'].forEach(sc => {
+    const el = document.getElementById(`rel-scope-${sc}`);
+    if (el) el.classList.toggle('active', relCalcScope === sc);
+  });
+  const cntEl = document.getElementById('rel-scope-count');
+  if (cntEl) cntEl.textContent = `${relCalcGraphCache.peopleList.length} einstaklingar`;
+}
+
+window.setRelCalcScope = async function(scope) {
+  const prevA = document.getElementById('rel-calc-id-a')?.value || '';
+  const prevB = document.getElementById('rel-calc-id-b')?.value || '';
+  try {
+    await loadRelCalcGraph(scope);
+  } catch (e) {
+    showToast('Villa: ' + e.message);
+    return;
+  }
+  syncRelCalcScopePills();
+  const nextA = relCalcGraphCache.peopleMap.has(resolveRelCalcId(prevA)) ? resolveRelCalcId(prevA) : '';
+  const nextB = relCalcGraphCache.peopleMap.has(resolveRelCalcId(prevB)) ? resolveRelCalcId(prevB) : '';
+  setRelCalcSelection('a', nextA);
+  setRelCalcSelection('b', nextB);
+  filterRelCalcPicker('a', document.getElementById('rel-calc-search-a')?.value || '');
+  filterRelCalcPicker('b', document.getElementById('rel-calc-search-b')?.value || '');
+  computeAndRenderRelationship();
+};
+
+window.presetRelCalcSigurjonLoa = async function() {
+  if (relCalcScope !== 'all') {
+    await loadRelCalcGraph('all');
+    syncRelCalcScopePills();
+  }
+  setRelCalcSelection('a', 'I212097023483');
+  setRelCalcSelection('b', 'I272771958737');
+  filterRelCalcPicker('a', '');
+  filterRelCalcPicker('b', '');
+  computeAndRenderRelationship();
+};
+
+window.openRelationshipCalcModal = async function(preselectIdA) {
   wireDialogLightDismiss();
   const dlg = document.getElementById('dialog-relationship-calc');
   if (!dlg) return;
 
   try {
-    await loadRelCalcGraph();
+    await loadRelCalcGraph('all');
   } catch (e) {
     showToast('Villa: ' + e.message);
     return;
   }
+  syncRelCalcScopePills();
 
-  const curId = state.selectedPersonId || '';
+  const rawId = preselectIdA || state.selectedPersonId || '';
+  const curId = resolveRelCalcId(rawId);
   const curP = relCalcGraphCache.peopleMap.get(curId);
   document.getElementById('rel-calc-search-a').value = '';
   document.getElementById('rel-calc-search-b').value = '';
@@ -3657,6 +3867,10 @@ window.openRelationshipCalcModal = async function() {
   setRelCalcSelection('b', '');
   filterRelCalcPicker('a', '');
   filterRelCalcPicker('b', '');
+  const resEl = document.getElementById('rel-calc-result');
+  if (resEl) {
+    resEl.innerHTML = '<div style="text-align:center; color: var(--text-muted); font-size: 0.84rem; padding: 1.1rem 0.5rem;">Veldu tvo einstaklinga (úr Sigurjóns- eða Lóu-tré) til að sjá skyldleika, sameiginlega forfeður og tengslaleið.</div>';
+  }
 
   dlg.showModal();
   try { if (window.lucide) lucide.createIcons(); } catch (e) {}
@@ -3667,6 +3881,18 @@ window.closeRelationshipCalcModal = function() {
   const dlg = document.getElementById('dialog-relationship-calc');
   if (dlg && dlg.open) dlg.close();
 };
+
+function renderRelTreeBadge(p) {
+  if (!p || relCalcScope !== 'all') return '';
+  const trees = p.trees ? Array.from(p.trees) : (p.tree_id ? [p.tree_id] : []);
+  if (trees.includes('sigurjon') && trees.includes('loa')) {
+    return '<span class="rel-tree-badge both" title="Í báðum trjám">S+L</span>';
+  }
+  if (trees.includes('loa')) {
+    return '<span class="rel-tree-badge loa" title="Lóu-tré">L</span>';
+  }
+  return '<span class="rel-tree-badge sig" title="Sigurjóns-tré">S</span>';
+}
 
 function setRelCalcSelection(slot, id) {
   const hidden = document.getElementById(`rel-calc-id-${slot}`);
@@ -3689,12 +3915,14 @@ window.filterRelCalcPicker = function(slot, query) {
   const listEl = document.getElementById(`rel-calc-list-${slot}`);
   if (!listEl) return;
   const selId = document.getElementById(`rel-calc-id-${slot}`)?.value || '';
-  const qNorm = normalizeText(query || '');
+  const qFold = typeof normalizeSearchFold === 'function' ? normalizeSearchFold(query || '') : normalizeText(query || '');
+  const tokens = qFold ? qFold.split(/\s+/).filter(Boolean) : [];
   const list = (relCalcGraphCache.peopleList || []).filter(p => {
-    if (!qNorm) return true;
-    const hay = normalizeText(`${p.name || ''} ${p.birth_year || ''} ${p.death_year || ''}`);
-    return hay.includes(qNorm);
-  }).slice(0, 35);
+    if (!tokens.length) return true;
+    const raw = `${p.name || ''} ${p.birth_year || ''} ${p.death_year || ''}`;
+    const hay = typeof normalizeSearchFold === 'function' ? normalizeSearchFold(raw) : normalizeText(raw);
+    return tokens.every(t => hay.includes(t));
+  }).slice(0, 40);
 
   if (list.length === 0) {
     listEl.innerHTML = '<div style="padding:0.55rem;text-align:center;font-size:0.76rem;color:var(--text-muted);">Enginn fannst.</div>';
@@ -3707,8 +3935,8 @@ window.filterRelCalcPicker = function(slot, query) {
     const safeName = escapeHtmlSafe(p.name || 'Óþekkt');
     return `
       <button type="button" class="saga-picker-item ${p.id === selId ? 'selected' : ''}" onclick="selectRelCalcPerson('${slot}', '${safeId}')">
-        <span>${safeName}</span>
-        <span style="font-size:0.72rem;color:var(--text-muted);">${escapeHtmlSafe(yrs)}</span>
+        <span style="display:inline-flex;align-items:center;gap:5px;min-width:0;">${renderRelTreeBadge(p)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeName}</span></span>
+        <span style="font-size:0.72rem;color:var(--text-muted);flex-shrink:0;">${escapeHtmlSafe(yrs)}</span>
       </button>
     `;
   }).join('');
@@ -3730,12 +3958,87 @@ window.swapRelCalcPeople = function() {
   computeAndRenderRelationship();
 };
 
-window.jumpFromRelCalc = function(personId) {
+window.jumpFromRelCalc = async function(personId) {
+  const p = relCalcGraphCache.peopleMap.get(personId);
   closeRelationshipCalcModal();
-  if (personId) selectPerson(personId);
+  if (!personId) return;
+  // Auto-switch tree if the clicked person's canonical record is in the other tree
+  const curTree = state.selectedTreeId || 'sigurjon';
+  const targetTree = p && (p.tree_id || (p.trees && !p.trees.has(curTree) ? (p.trees.has('loa') ? 'loa' : 'sigurjon') : curTree));
+  if (targetTree && targetTree !== curTree) {
+    state.selectedTreeId = targetTree;
+    const sel = document.getElementById('tree-select');
+    if (sel) sel.value = targetTree;
+    await loadTree(targetTree);
+  }
+  selectPerson(personId);
+};
+
+function buildIbCompareUrl(pA, pB) {
+  const indA = getIbIndIdForPerson(pA?.id);
+  const indB = getIbIndIdForPerson(pB?.id);
+  // Logged-in IB account is usually Sigurjón (6980228) or Lóa (8145598): /compare?indId=<other> traces directly!
+  if (indA === '6980228' && indB) return `https://www.islendingabok.is/compare?indId=${indB}`;
+  if (indB === '6980228' && indA) return `https://www.islendingabok.is/compare?indId=${indA}`;
+  if (indB) return `https://www.islendingabok.is/compare?indId=${indB}`;
+  if (indA) return `https://www.islendingabok.is/compare?indId=${indA}`;
+  return `https://www.islendingabok.is/front`;
+}
+
+function renderRelCalcIbActions(pA, pB) {
+  const ibUrl = buildIbCompareUrl(pA, pB);
+  const queued = typeof window.SAGA_IS_IB_TRACE_QUEUED === 'function' && window.SAGA_IS_IB_TRACE_QUEUED(pA.id, pB.id);
+  const safeA = escapeHtmlSafe(pA.id);
+  const safeB = escapeHtmlSafe(pB.id);
+  return `
+    <div class="rel-ib-actions-bar">
+      <a href="${ibUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary rel-ib-btn">
+        🇮🇸 Rekja í Íslendingabók ↗
+      </a>
+      <button type="button" id="btn-request-ib-trace" class="btn btn-secondary rel-ib-btn ${queued ? 'queued' : ''}" onclick="requestIbTraceFromCalc('${safeA}', '${safeB}')">
+        ${queued ? '✅ Í biðröð á p50 (Íslendingabók)' : '☁️ Sækja rakningu úr Íslendingabók (p50)'}
+      </button>
+    </div>
+  `;
+}
+
+window.requestIbTraceFromCalc = async function(idA, idB) {
+  const pA = relCalcGraphCache.peopleMap.get(idA);
+  const pB = relCalcGraphCache.peopleMap.get(idB);
+  if (!pA || !pB) return;
+  const btn = document.getElementById('btn-request-ib-trace');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Sendi í skýið...'; }
+  try {
+    const res = await fetch('/api/request_ib_trace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        person_a_id: pA.id,
+        person_a_name: pA.name,
+        person_a_year: pA.birth_year || '',
+        person_a_tree: pA.tree_id || state.selectedTreeId || 'sigurjon',
+        person_b_id: pB.id,
+        person_b_name: pB.name,
+        person_b_year: pB.birth_year || '',
+        person_b_tree: pB.tree_id || state.selectedTreeId || 'sigurjon'
+      })
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || 'Villa við beiðni');
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.add('queued');
+      btn.textContent = '✅ Í biðröð á p50 (Íslendingabók)';
+    }
+    showToast(out.message || '☁️ Rakning sett í biðröð á p50!');
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '☁️ Sækja rakningu úr Íslendingabók (p50)'; }
+    showToast('Villa: ' + e.message);
+  }
 };
 
 function collectAncestorPaths(startId, parentsMap) {
+  // Returns Map<ancestorId, { dist, path }> using BFS upward along father/mother edges
   const result = new Map();
   result.set(startId, { dist: 0, path: [startId] });
   const queue = [startId];
@@ -3795,6 +4098,10 @@ function describeIcelandicBloodKinship(dA, dB, pA, pB, lcaCount) {
   if (minD === 1) {
     return `Bein hliðarætt (${maxD}. liður — systkini forföður)`;
   }
+  const ordMap = { 2: 'öðrum', 3: 'þriðja', 4: 'fjórða', 5: 'fimmta', 6: 'sjötta', 7: 'sjöunda', 8: 'áttunda', 9: 'níunda', 10: 'tíunda' };
+  if (ordMap[minD] && ordMap[maxD]) {
+    return `Skyld í ${ordMap[minD]} og ${ordMap[maxD]} lið (${dA} ↔ ${dB})`;
+  }
   const baseNames = { 2: 'Systkinabörn', 3: 'Þremenningar', 4: 'Fjórmenningar', 5: 'Fimmmenningar', 6: 'Sexmenningar', 7: 'Sjömenningar' };
   const base = baseNames[minD] || `${minD}. liður`;
   return `${base} + ${diff} kynslóð${diff > 1 ? 'ir' : ''} (${dA} ↔ ${dB} liðir)`;
@@ -3833,7 +4140,7 @@ function renderRelCalcNodePill(pid, highlight = false) {
   const yrs = formatLifespanCompact(p);
   return `
     <button type="button" class="rel-path-pill ${highlight ? 'highlight' : ''}" onclick="jumpFromRelCalc('${escapeHtmlSafe(pid)}')">
-      <span>${escapeHtmlSafe(p.name || 'Óþekkt')}</span>
+      <span>${renderRelTreeBadge(p)} ${escapeHtmlSafe(p.name || 'Óþekkt')}</span>
       ${yrs ? `<small>${escapeHtmlSafe(yrs)}</small>` : ''}
     </button>
   `;
@@ -3856,6 +4163,10 @@ function computeAndRenderRelationship() {
     return;
   }
 
+  const areSpouses = (adjMap.get(idA) || []).some(e => e.to === idB && e.type === 'spouse');
+  const ibActionsHtml = renderRelCalcIbActions(pA, pB);
+
+  // 1. Check blood ancestors (Lowest Common Ancestors)
   const ancA = collectAncestorPaths(idA, parentsMap);
   const ancB = collectAncestorPaths(idB, parentsMap);
   const common = [];
@@ -3866,6 +4177,7 @@ function computeAndRenderRelationship() {
     }
   }
 
+  // Filter out ancestors whose child is ALSO a common ancestor (keep only minimal LCAs!)
   const minimalLCAs = common.filter(c => {
     for (const other of common) {
       if (other.id === c.id) continue;
@@ -3914,14 +4226,16 @@ function computeAndRenderRelationship() {
 
     resEl.innerHTML = `
       <div class="rel-calc-banner">
-        <div class="rel-calc-headline">🧬 ${escapeHtmlSafe(headline)}</div>
-        <div class="rel-calc-sub">${minimalLCAs.length > 1 ? `Fann ${minimalLCAs.length} sameiginlega forfeður/ættleiðir í trénu.` : 'Blóðskyldleiki staðfestur í gegnum beinan forföður.'}</div>
+        <div class="rel-calc-headline">🧬 ${escapeHtmlSafe(headline)}${areSpouses ? ' • 💍 Makar' : ''}</div>
+        <div class="rel-calc-sub">${minimalLCAs.length > 1 ? `Fann ${minimalLCAs.length} sameiginlega forfeður/ættleiðir í grunni.` : 'Blóðskyldleiki staðfestur í gegnum beinan forföður.'}</div>
       </div>
       ${lcaHtml}
+      ${ibActionsHtml}
     `;
     return;
   }
 
+  // 2. Fallback: shortest connection including marriage / in-laws
   const steps = findUndirectedShortestPath(idA, idB, adjMap);
   if (steps && steps.length > 0) {
     const edgeLabels = { father: '↑ Faðir', mother: '↑ Móðir', child: '↓ Barn', spouse: '💍 Maki' };
@@ -3933,17 +4247,19 @@ function computeAndRenderRelationship() {
     resEl.innerHTML = `
       <div class="rel-calc-banner">
         <div class="rel-calc-headline">💍 Tengsl í gegnum hjónaband / fjölskyldu (${steps.length} skref)</div>
-        <div class="rel-calc-sub">Enginn sameiginlegur blóðforfaðir fannst í trénu — hér er stysta tengingin á milli þeirra:</div>
+        <div class="rel-calc-sub">Enginn sameiginlegur blóðforfaðir fannst í okkar grunni ennþá — hér er stysta tengingin (eða sæktu blóðrakningu úr Íslendingabók hér að neðan):</div>
       </div>
       <div class="rel-direct-chain">${chainHtml}</div>
+      ${ibActionsHtml}
     `;
     return;
   }
 
   resEl.innerHTML = `
     <div class="rel-calc-banner">
-      <div class="rel-calc-headline">Engin tenging fannst í þessu ættartré</div>
-      <div class="rel-calc-sub">Þessir tveir einstaklingar eru ekki tengdir ennþá í völdu tré.</div>
+      <div class="rel-calc-headline">Engin tenging fannst í okkar grunni ennþá</div>
+      <div class="rel-calc-sub">Þú getur rakið þau beint í Íslendingabók eða sent beiðni á p50 til að bæta ættleiðinni inn í Sögu:</div>
     </div>
+    ${ibActionsHtml}
   `;
 }

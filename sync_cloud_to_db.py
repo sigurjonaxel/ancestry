@@ -123,6 +123,7 @@ def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False, qu
     raw_ops.sort(key=lambda d: d.get("ts", 0))
 
     pending_queue: dict[str, dict] = {}
+    pending_ib_traces: dict[str, dict] = {}
     decrypted_ops: list[dict] = []
     for d in raw_ops:
         op = decrypt_doc(d, password, key_cache)
@@ -134,6 +135,10 @@ def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False, qu
             pending_queue[op["person_id"]] = op
         elif kind == "complete_ai_research" and op.get("person_id"):
             pending_queue.pop(op["person_id"], None)
+        elif kind == "request_ib_trace" and op.get("trace_key"):
+            pending_ib_traces[op["trace_key"]] = op
+        elif kind == "complete_ib_trace" and op.get("trace_key"):
+            pending_ib_traces.pop(op["trace_key"], None)
 
     if queue_only:
         if not pending_queue:
@@ -142,6 +147,15 @@ def sync_cloud_to_db(password: str = DEFAULT_PASSWORD, rebuild: bool = False, qu
             print(f"📋 {len(pending_queue)} óafgreidd(ar) AI rannsóknarbeiðni(r) í skýinu:")
             for pid, item in pending_queue.items():
                 print(f"  - [{item.get('tree_id', 'sigurjon')}] {item.get('name', pid)} (f. {item.get('birth_year') or '?'}) | ID: {pid} | Óskað: {item.get('requested_at', '')}")
+        if not pending_ib_traces:
+            print("🇮🇸 Engar óafgreiddar Íslendingabókar-rakningarbeiðnir í skýinu.")
+        else:
+            print(f"🇮🇸 {len(pending_ib_traces)} óafgreidd(ar) Íslendingabókar-rakning(ar) í skýinu:")
+            for tk, item in pending_ib_traces.items():
+                print(
+                    f"  - {item.get('person_a_name')} ({item.get('person_a_year') or '?'}, {item.get('person_a_tree')}) ↔ "
+                    f"{item.get('person_b_name')} ({item.get('person_b_year') or '?'}, {item.get('person_b_tree')}) | Key: {tk}"
+                )
         return
 
     raw_avatars = fs_list_docs(token, f"vaults/{vault_id}/avatars")
