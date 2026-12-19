@@ -204,7 +204,7 @@ async function loadTreesList() {
   }
 }
 
-async function loadTree(treeId, targetPersonId = null) {
+async function loadTree(treeId, targetPersonId = null, opts = {}) {
   try {
     // Show Workspace, Hide Empty State immediately
     const emptyView = document.getElementById('empty-state-view');
@@ -237,7 +237,7 @@ async function loadTree(treeId, targetPersonId = null) {
     
     // If targetPersonId is given, select that specific person
     if (targetPersonId) {
-      selectPerson(targetPersonId);
+      selectPerson(targetPersonId, opts);
     } else if (state.people.length > 0) {
       // Default: In loa tree default to Lóa, in sigurjon tree default to Sigurjón
       let defaultP;
@@ -246,7 +246,7 @@ async function loadTree(treeId, targetPersonId = null) {
       } else {
         defaultP = state.people.find(p => p.id === 'I212097023483' || (p.name && p.name.includes('Sigurjón Axel'))) || state.people[0];
       }
-      selectPerson(defaultP.id);
+      selectPerson(defaultP.id, opts);
     }
   } catch (err) {
     console.error("Error loading tree:", err);
@@ -350,7 +350,91 @@ function filterPeopleList(query) {
   }
 }
 
-async function selectPerson(personId) {
+// ===== Person Navigation History (Back button + Android / Browser Back gesture) =====
+const sagaNavHistory = [];
+let sagaNavIndex = -1;
+
+function updateNavBackButtons() {
+  const canBack = sagaNavIndex > 0;
+  const prev = canBack ? sagaNavHistory[sagaNavIndex - 1] : null;
+  const label = prev ? `Til baka: ${prev.name || prev.personId}` : 'Til baka';
+
+  const hdrBtn = document.getElementById('btn-nav-back');
+  if (hdrBtn) {
+    hdrBtn.disabled = !canBack;
+    hdrBtn.title = label;
+    hdrBtn.setAttribute('aria-label', label);
+    hdrBtn.classList.toggle('has-history', canBack);
+  }
+  const profBtn = document.getElementById('btn-profile-back');
+  if (profBtn) {
+    profBtn.style.display = canBack ? 'inline-flex' : 'none';
+    const sp = document.getElementById('profile-back-label');
+    if (sp && prev) {
+      const shortName = String(prev.name || '').split(' ').slice(0, 2).join(' ');
+      sp.textContent = shortName ? `Til baka: ${shortName}` : 'Til baka';
+    }
+  }
+}
+
+function recordNavHistory(treeId, personId, name) {
+  const cur = sagaNavHistory[sagaNavIndex];
+  if (cur && cur.treeId === treeId && cur.personId === personId) {
+    if (name && !cur.name) cur.name = name;
+    updateNavBackButtons();
+    return;
+  }
+  if (sagaNavIndex < sagaNavHistory.length - 1) {
+    sagaNavHistory.splice(sagaNavIndex + 1);
+  }
+  sagaNavHistory.push({ treeId, personId, name: name || '' });
+  if (sagaNavHistory.length > 60) {
+    sagaNavHistory.shift();
+  }
+  sagaNavIndex = sagaNavHistory.length - 1;
+  try {
+    const stateObj = { sagaNavIdx: sagaNavIndex, treeId, personId };
+    if (sagaNavIndex === 0) window.history.replaceState(stateObj, '');
+    else window.history.pushState(stateObj, '');
+  } catch (e) {}
+  updateNavBackButtons();
+}
+
+window.navigateSagaBack = async function() {
+  if (sagaNavIndex <= 0) return;
+  sagaNavIndex -= 1;
+  const target = sagaNavHistory[sagaNavIndex];
+  updateNavBackButtons();
+  if (!target) return;
+  if (target.treeId && target.treeId !== state.selectedTreeId) {
+    state.selectedTreeId = target.treeId;
+    const sel = document.getElementById('tree-select');
+    if (sel) sel.value = target.treeId;
+    await loadTree(target.treeId, target.personId, { fromHistory: true });
+    return;
+  }
+  await selectPerson(target.personId, { fromHistory: true });
+};
+
+window.addEventListener('popstate', async (e) => {
+  const st = e.state;
+  if (!st || !st.personId) return;
+  if (typeof st.sagaNavIdx === 'number' && st.sagaNavIdx >= 0 && st.sagaNavIdx < sagaNavHistory.length) {
+    sagaNavIndex = st.sagaNavIdx;
+  }
+  updateNavBackButtons();
+  if (st.treeId && st.treeId !== state.selectedTreeId) {
+    state.selectedTreeId = st.treeId;
+    const sel = document.getElementById('tree-select');
+    if (sel) sel.value = st.treeId;
+    await loadTree(st.treeId, st.personId, { fromHistory: true });
+    return;
+  }
+  await selectPerson(st.personId, { fromHistory: true });
+});
+
+async function selectPerson(personId, opts = {}) {
+  const fromHistory = Boolean(opts && opts.fromHistory);
   // Snjallt trjáhopp (Cross-Tree Navigation):
   // Ef smellt er á Lóu í Sigurjóns tré -> Hoppum sjálfkrafa yfir í Lóu tré (þar sem öll hennar börn og foreldrar eru)!
   if (personId === 'I_ADD_LOA_I212097023483' && state.selectedTreeId !== 'loa') {
@@ -405,6 +489,11 @@ async function selectPerson(personId) {
     state.personDetails = details;
     state.selectedPerson = details.person || null;
     state.selectedPersonId = personId;
+    if (!fromHistory) {
+      recordNavHistory(state.selectedTreeId || 'sigurjon', personId, details.person?.name || '');
+    } else {
+      updateNavBackButtons();
+    }
     renderPersonProfile(details);
   } catch (err) {
     console.error("Error fetching person profile:", err);

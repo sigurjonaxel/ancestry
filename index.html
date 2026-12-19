@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219r">
+  <link rel="stylesheet" href="index.css?v=20261219s">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -29,6 +29,9 @@
         <span class="brand-logo">Saga</span>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn btn-secondary header-pill-btn header-back-btn" id="btn-nav-back" title="Til baka" aria-label="Til baka" onclick="navigateSagaBack()" disabled>
+          <i data-lucide="arrow-left" style="width: 14px; height: 14px;"></i>
+        </button>
         <button type="button" class="btn btn-secondary header-pill-btn header-quick-search-btn" id="btn-header-quick-search" title="Flýtileit að einstaklingi (/)" aria-label="Leita að einstaklingi" onclick="openQuickSearchModal()">
           <i data-lucide="search" style="width: 14px; height: 14px;"></i>
           <span>Leita</span>
@@ -170,6 +173,10 @@
         <div class="workspace-grid" id="person-workspace-view" style="display: none;">
           <!-- Column 1: Person Details -->
           <div class="card" id="person-details-card" style="overflow-y: auto; max-height: calc(100vh - 140px);">
+            <button type="button" class="btn btn-secondary profile-back-pill" id="btn-profile-back" onclick="navigateSagaBack()" style="display: none;">
+              <i data-lucide="arrow-left" style="width: 13px; height: 13px;"></i>
+              <span id="profile-back-label">Til baka</span>
+            </button>
             <div class="profile-header">
               <div style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem;">
                 <div class="profile-avatar" id="p-avatar" style="width: 80px; height: 80px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 2px solid var(--accent-gold); background: rgba(13,15,18,0.6); cursor: pointer; position: relative;" onclick="handleAvatarClick()" title="Smelltu til að skoða mynd í fullri stærð eða hlaða inn">
@@ -416,8 +423,8 @@
   </div>
 
   <!-- App Logic script -->
-  <script src="app.js?v=20261219r"></script>
-  <script src="saga_explore.js?v=20261219r"></script>
+  <script src="app.js?v=20261219s"></script>
+  <script src="saga_explore.js?v=20261219s"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">

@@ -4794,3 +4794,39 @@ details.st-m-section[open] > summary.st-m-header::after {
   background: rgba(34, 197, 94, 0.16) !important;
   color: #86efac !important;
 }
+
+/* Back Navigation Buttons (Header & Profile) */
+.header-back-btn {
+  padding: 0.34rem 0.48rem !important;
+  opacity: 0.38;
+  transition: opacity 0.14s, background-color 0.14s, border-color 0.14s;
+}
+
+.header-back-btn.has-history {
+  opacity: 1;
+  border-color: rgba(184, 134, 11, 0.5) !important;
+  background: rgba(184, 134, 11, 0.14) !important;
+  color: #f6e09a !important;
+}
+
+.header-back-btn:disabled {
+  cursor: default;
+}
+
+.profile-back-pill {
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  margin-bottom: 0.4rem;
+  padding: 0.24rem 0.62rem !important;
+  font-size: 0.74rem !important;
+  font-weight: 600;
+  border-radius: 999px !important;
+  background: rgba(184, 134, 11, 0.14) !important;
+  border-color: rgba(184, 134, 11, 0.42) !important;
+  color: #f6e09a !important;
+}
+
+.profile-back-pill:hover {
+  background: rgba(184, 134, 11, 0.26) !important;
+}
