@@ -3092,6 +3092,10 @@ body.tree-fullview-open {
   flex: 1 1 auto;
   min-height: 360px;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+  cursor: grab;
   border-radius: 12px;
   border: 1px solid rgba(184, 134, 11, 0.18);
   padding: 1.25rem 1rem 1.75rem;
@@ -3100,6 +3104,11 @@ body.tree-fullview-open {
     radial-gradient(circle at 50% 0%, rgba(212, 160, 23, 0.1), transparent 55%),
     radial-gradient(rgba(212, 160, 23, 0.12) 1px, transparent 1px);
   background-size: 100% 100%, 22px 22px;
+}
+
+.saga-tree-canvas.is-panning {
+  cursor: grabbing;
+  user-select: none;
 }
 
 /* 2D Pedigree Stage */
@@ -3648,12 +3657,20 @@ details.st-m-section[open] > summary.st-m-header::after {
   .tree-zoom-group {
     display: none;
   }
+  #interactive-tree-card.mobile-2d-active .tree-zoom-group {
+    display: inline-flex;
+  }
   .tree-ctrl-mobile-mode {
     display: inline-flex;
+  }
+  .saga-tree-canvas.force-2d-tree {
+    padding: 0.75rem 0.5rem 1.25rem !important;
   }
   .saga-tree-canvas.force-2d-tree .tree-container-desktop {
     display: flex !important;
     min-width: 720px;
+    width: max-content;
+    margin: 0 auto;
   }
   .saga-tree-canvas.force-2d-tree .tree-container-mobile {
     display: none !important;

@@ -1090,22 +1090,117 @@ function formatLifespanCompact(person) {
 function applyTreeZoomTransform() {
   const inner = document.querySelector('#interactive-tree-canvas .st-zoom-stage');
   if (inner) {
-    inner.style.transform = `scale(${treeViewState.zoom})`;
-    inner.style.transformOrigin = 'top center';
+    if (CSS && CSS.supports && CSS.supports('zoom', '1')) {
+      inner.style.zoom = String(treeViewState.zoom);
+      inner.style.transform = '';
+    } else {
+      inner.style.zoom = '';
+      inner.style.transform = `scale(${treeViewState.zoom})`;
+      inner.style.transformOrigin = 'top left';
+    }
   }
   const lbl = document.getElementById('tree-zoom-label');
   if (lbl) lbl.textContent = `${Math.round(treeViewState.zoom * 100)}%`;
 }
 
 window.adjustTreeZoom = function(delta) {
-  treeViewState.zoom = Math.max(0.6, Math.min(1.45, Math.round((treeViewState.zoom + delta) * 100) / 100));
+  treeViewState.zoom = Math.max(0.35, Math.min(1.5, Math.round((treeViewState.zoom + delta) * 100) / 100));
   applyTreeZoomTransform();
 };
 
-window.resetTreeZoom = function() {
-  treeViewState.zoom = 1;
+window.fitTreeToScreen = function() {
+  const canvas = document.getElementById('interactive-tree-canvas');
+  const stage = canvas && canvas.querySelector('.st-zoom-stage');
+  if (!canvas || !stage) {
+    treeViewState.zoom = 1;
+    applyTreeZoomTransform();
+    return;
+  }
+  const prevZoom = treeViewState.zoom;
+  stage.style.zoom = '1';
+  stage.style.transform = '';
+  const availW = Math.max(280, canvas.clientWidth - 20);
+  const naturalW = Math.max(stage.scrollWidth, 720);
+  const fit = Math.max(0.42, Math.min(1.0, Math.round((availW / naturalW) * 100) / 100));
+  treeViewState.zoom = window.innerWidth <= 900 ? fit : 1;
   applyTreeZoomTransform();
+  // Center horizontally
+  requestAnimationFrame(() => {
+    const maxScrollX = canvas.scrollWidth - canvas.clientWidth;
+    if (maxScrollX > 0) canvas.scrollLeft = Math.round(maxScrollX / 2);
+  });
+  return prevZoom;
 };
+
+window.resetTreeZoom = function() {
+  if (window.innerWidth <= 900 && treeViewState.mobile2D) {
+    fitTreeToScreen();
+  } else {
+    treeViewState.zoom = 1;
+    applyTreeZoomTransform();
+  }
+};
+
+let treePanPinchBound = false;
+function bindTreePanAndPinch() {
+  if (treePanPinchBound) return;
+  const canvas = document.getElementById('interactive-tree-canvas');
+  if (!canvas) return;
+  treePanPinchBound = true;
+
+  // Desktop mouse drag-to-pan
+  let dragging = false;
+  let startX = 0, startY = 0, startSL = 0, startST = 0;
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('.st-node, button, summary, a, input')) return;
+    dragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    startSL = canvas.scrollLeft;
+    startST = canvas.scrollTop;
+    canvas.classList.add('is-panning');
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    canvas.scrollLeft = startSL - (e.clientX - startX);
+    canvas.scrollTop = startST - (e.clientY - startY);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    canvas.classList.remove('is-panning');
+  });
+
+  // Mobile 2-finger pinch-to-zoom (1-finger touch pan is native via overflow:auto + touch-action:pan-x pan-y)
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      pinchStartDist = touchDist(e.touches[0], e.touches[1]);
+      pinchStartZoom = treeViewState.zoom;
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && pinchStartDist > 10) {
+      e.preventDefault();
+      const dist = touchDist(e.touches[0], e.touches[1]);
+      const ratio = dist / pinchStartDist;
+      const next = Math.max(0.35, Math.min(1.5, Math.round(pinchStartZoom * ratio * 100) / 100));
+      if (Math.abs(next - treeViewState.zoom) >= 0.02) {
+        treeViewState.zoom = next;
+        applyTreeZoomTransform();
+      }
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    if (e.touches.length < 2) pinchStartDist = 0;
+  }, { passive: true });
+}
 
 window.toggleCollapseTree = function() {
   const card = document.getElementById('interactive-tree-card');
@@ -1141,10 +1236,19 @@ window.toggleTreeBranchesCompact = function() {
 
 window.toggleMobileTreeMode = function() {
   treeViewState.mobile2D = !treeViewState.mobile2D;
+  const card = document.getElementById('interactive-tree-card');
   const canvas = document.getElementById('interactive-tree-canvas');
+  if (card) card.classList.toggle('mobile-2d-active', treeViewState.mobile2D);
   if (canvas) canvas.classList.toggle('force-2d-tree', treeViewState.mobile2D);
   const txt = document.getElementById('tree-mobile-mode-text');
   if (txt) txt.textContent = treeViewState.mobile2D ? 'Spjöld' : '2D tré';
+  if (treeViewState.mobile2D) {
+    bindTreePanAndPinch();
+    requestAnimationFrame(() => fitTreeToScreen());
+  } else {
+    treeViewState.zoom = 1;
+    applyTreeZoomTransform();
+  }
 };
 
 window.toggleHeaderMoreFallback = function(e) {
@@ -1482,7 +1586,12 @@ async function renderInteractiveTree() {
 
     container.innerHTML = desktopHtml + mobileHtml;
     container.classList.toggle('force-2d-tree', treeViewState.mobile2D);
-    applyTreeZoomTransform();
+    bindTreePanAndPinch();
+    if (window.innerWidth <= 900 && treeViewState.mobile2D && treeViewState.zoom === 1) {
+      requestAnimationFrame(() => fitTreeToScreen());
+    } else {
+      applyTreeZoomTransform();
+    }
     try { if (window.lucide) lucide.createIcons(); } catch(e) {}
 
   } catch(err) {
