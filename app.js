@@ -380,11 +380,22 @@ async function selectPerson(personId) {
   }
 }
 
+function escapeHtmlSafe(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderPersonProfile(details) {
+  state.personDetails = details;
   const p = details.person || {};
   const sources = details.sources || [];
   const suggestions = details.suggestions || [];
   const family = details.family || { father: null, mother: null, spouse: [], children: [], siblings: [] };
+  if (typeof window.updateLocalEditsBadge === 'function') window.updateLocalEditsBadge();
   
   // Header Info
   const nameEl = document.getElementById('p-full-name');
@@ -428,18 +439,38 @@ function renderPersonProfile(details) {
     }
   }
 
-  // Basic Details
+  // Basic Details (include places!)
   const birthInfo = document.getElementById('p-birth-info');
-  if (birthInfo) birthInfo.textContent = p.birth_date || p.birth_year || 'Óþekkt';
+  if (birthInfo) {
+    const bMain = p.birth_date || p.birth_year || '';
+    const bParts = [bMain, p.birth_place].filter(Boolean);
+    birthInfo.textContent = bParts.length ? bParts.join(' — ') : 'Óþekkt';
+  }
 
   const deathInfo = document.getElementById('p-death-info');
-  if (deathInfo) deathInfo.textContent = p.death_date || p.death_year || 'Lifandi / Óþekkt';
+  if (deathInfo) {
+    const dMain = p.death_date || p.death_year || '';
+    const dParts = [dMain, p.death_place].filter(Boolean);
+    deathInfo.textContent = dParts.length ? dParts.join(' — ') : 'Lifandi / Óþekkt';
+  }
+
+  function renderRelChip(relPerson, relType, extraText = '') {
+    const safeId = escapeHtmlSafe(relPerson.id);
+    const safeName = escapeHtmlSafe(relPerson.name || 'Óþekkt nafn');
+    const safeExtra = extraText ? ` <span style="color:var(--text-muted);font-size:0.78rem;">${escapeHtmlSafe(extraText)}</span>` : '';
+    return `
+      <span class="relation-chip-row">
+        <span class="relation-value clickable" onclick="selectPerson('${safeId}')" style="color:var(--accent-gold);cursor:pointer;">${safeName}${safeExtra}</span>
+        <button type="button" class="relation-unlink-btn" title="Aftengja ${safeName}" aria-label="Aftengja ${safeName}" onclick="event.stopPropagation(); removeRelation('${relType}', '${safeId}', '${safeName}')">✕</button>
+      </span>
+    `;
+  }
 
   // Father
   const fatherEl = document.getElementById('p-father-info');
   if (fatherEl) {
     if (family.father) {
-      fatherEl.innerHTML = `<span class="relation-value clickable" onclick="selectPerson('${family.father.id}')" style="color:var(--accent-gold);cursor:pointer;">${family.father.name}</span>`;
+      fatherEl.innerHTML = renderRelChip(family.father, 'father');
     } else {
       fatherEl.textContent = 'Óþekktur';
     }
@@ -449,7 +480,7 @@ function renderPersonProfile(details) {
   const motherEl = document.getElementById('p-mother-info');
   if (motherEl) {
     if (family.mother) {
-      motherEl.innerHTML = `<span class="relation-value clickable" onclick="selectPerson('${family.mother.id}')" style="color:var(--accent-gold);cursor:pointer;">${family.mother.name}</span>`;
+      motherEl.innerHTML = renderRelChip(family.mother, 'mother');
     } else {
       motherEl.textContent = 'Óþekkt';
     }
@@ -460,7 +491,7 @@ function renderPersonProfile(details) {
   if (spouseEl) {
     if (family.spouse && family.spouse.length > 0) {
       const unique = [...new Map(family.spouse.map(s => [s.id, s])).values()];
-      spouseEl.innerHTML = unique.map(s => `<span class="relation-value clickable" onclick="selectPerson('${s.id}')" style="color:var(--accent-gold);cursor:pointer;display:block;">${s.name}</span>`).join('');
+      spouseEl.innerHTML = unique.map(s => `<div style="margin-bottom:0.15rem;">${renderRelChip(s, 'spouse')}</div>`).join('');
     } else {
       spouseEl.textContent = 'Enginn skráður';
     }
@@ -472,12 +503,27 @@ function renderPersonProfile(details) {
     if (family.children && family.children.length > 0) {
       const unique = [...new Map(family.children.map(c => [c.id, c])).values()];
       childrenEl.innerHTML = unique.map(c => `
-        <span class="relation-value clickable" onclick="selectPerson('${c.id}')" style="display:block;font-size:0.85rem;color:var(--accent-gold);margin-bottom:0.2rem;cursor:pointer;">
-          ${c.name}${c.birth_year ? ' (' + c.birth_year + ')' : ''}
-        </span>
+        <div style="font-size:0.85rem;margin-bottom:0.15rem;">
+          ${renderRelChip(c, 'child', c.birth_year ? `(${c.birth_year})` : '')}
+        </div>
       `).join('');
     } else {
       childrenEl.innerHTML = '<span style="color:var(--text-muted);font-size:0.8rem;">Engin börn skráð</span>';
+    }
+  }
+
+  // Siblings
+  const siblingsEl = document.getElementById('p-siblings-list');
+  if (siblingsEl) {
+    if (family.siblings && family.siblings.length > 0) {
+      const unique = [...new Map(family.siblings.map(s => [s.id, s])).values()];
+      siblingsEl.innerHTML = unique.map(s => `
+        <div style="font-size:0.85rem;margin-bottom:0.15rem;">
+          ${renderRelChip(s, 'sibling', s.birth_year ? `(${s.birth_year})` : '')}
+        </div>
+      `).join('');
+    } else {
+      siblingsEl.innerHTML = '<span style="color:var(--text-muted);font-size:0.8rem;">Engin systkini skráð</span>';
     }
   }
 
@@ -587,13 +633,22 @@ function renderConfirmedSources(sources) {
           ${domain ? `<div style="font-size:0.72rem;color:var(--text-muted);">🔗 ${domain}</div>` : ''}
           ${s.link ? `<a href="${s.link}" target="_blank" style="font-size:0.72rem;color:var(--accent-gold);margin-top:0.25rem;display:inline-flex;align-items:center;gap:4px;">Opna heimild <i data-lucide="external-link" style="width:10px;height:10px;"></i></a>` : ''}
         </div>
-        <button onclick="deleteSource(${s.id}, '${state.selectedPersonId}')" 
-                title="Eyða heimild"
-                style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:2px;flex-shrink:0;opacity:0.6;transition:opacity 0.2s;"
-                onmouseover="this.style.opacity='1';this.style.color='#e53e3e'"
-                onmouseout="this.style.opacity='0.6';this.style.color='var(--text-muted)'">
-          <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
-        </button>
+        <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;">
+          <button type="button" onclick="openSourceModal(${s.id})"
+                  title="Breyta heimild"
+                  style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:2px;opacity:0.65;transition:opacity 0.2s;"
+                  onmouseover="this.style.opacity='1';this.style.color='var(--accent-gold)'"
+                  onmouseout="this.style.opacity='0.65';this.style.color='var(--text-muted)'">
+            <i data-lucide="pencil" style="width:13px;height:13px;"></i>
+          </button>
+          <button type="button" onclick="deleteSource(${s.id}, '${state.selectedPersonId}')" 
+                  title="Eyða heimild"
+                  style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:2px;opacity:0.6;transition:opacity 0.2s;"
+                  onmouseover="this.style.opacity='1';this.style.color='#e53e3e'"
+                  onmouseout="this.style.opacity='0.6';this.style.color='var(--text-muted)'">
+            <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+          </button>
+        </div>
       </div>
     `;
   }).join('');
@@ -1019,19 +1074,29 @@ async function renderInteractiveTree() {
       } catch(e){}
     }
 
-    function renderNode(person, role, isFocus = false) {
+    function renderNode(person, role, isFocus = false, addCfg = null) {
       if (!person) {
+        if (addCfg && addCfg.targetId && addCfg.relType) {
+          const safeTid = escapeHtmlSafe(addCfg.targetId);
+          const safeTName = escapeHtmlSafe(addCfg.targetName || '');
+          const safeRole = escapeHtmlSafe(role);
+          return `
+            <button type="button" class="tree-add-slot-btn" title="Smelltu til að bæta við ${safeRole}" onclick="openAddRelationModal('${addCfg.relType}', '${safeTid}', '${safeTName}')">
+              + ${safeRole}
+            </button>
+          `;
+        }
         return `
           <div style="width:138px;padding:0.45rem 0.5rem;border-radius:6px;border:1px dashed rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);text-align:center;color:var(--text-muted);font-size:0.68rem;">
             <em>Óþekkt(ur) ${role}</em>
           </div>
         `;
       }
-      const pName = person.name || 'Óþekkt nafn';
+      const pName = escapeHtmlSafe(person.name || 'Óþekkt nafn');
       const bYear = person.birth_year ? `f. ${person.birth_year}` : '';
       const dYear = person.death_year ? `d. ${person.death_year}` : '';
       const dates = [bYear, dYear].filter(Boolean).join(' – ');
-      const avatarUrl = person.avatar_url ? (person.avatar_url.startsWith('images/') ? `/api/proxy_image?url=${encodeURIComponent(person.avatar_url)}` : person.avatar_url) : '';
+      const avatarUrl = getDisplayAvatarSrc(person.avatar_url || '');
       
       const borderColor = isFocus ? 'var(--accent-gold)' : 'rgba(255,255,255,0.15)';
       const bg = isFocus ? 'linear-gradient(135deg, rgba(184,134,11,0.25) 0%, rgba(20,24,30,0.95) 100%)' : 'rgba(20,24,30,0.85)';
@@ -1039,7 +1104,10 @@ async function renderInteractiveTree() {
 
       return `
         <div onclick="selectPerson('${person.id}')" style="width:145px;padding:0.45rem 0.55rem;border-radius:8px;border:1.5px solid ${borderColor};background:${bg};box-shadow:${boxShadow};cursor:pointer;transition:all 0.15s ease;position:relative;" onmouseover="this.style.transform='translateY(-2px)';this.style.borderColor='var(--accent-gold)'" onmouseout="this.style.transform='none';this.style.borderColor='${borderColor}'">
-          ${isFocus ? '<span style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:var(--accent-gold);color:#000;font-size:0.58rem;font-weight:bold;padding:1px 6px;border-radius:8px;text-transform:uppercase;letter-spacing:0.3px;">Valin</span>' : ''}
+          ${isFocus ? `
+            <span style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:var(--accent-gold);color:#000;font-size:0.58rem;font-weight:bold;padding:1px 6px;border-radius:8px;text-transform:uppercase;letter-spacing:0.3px;">Valin</span>
+            <button type="button" onclick="event.stopPropagation(); openEditPersonModal()" title="Breyta upplýsingum" style="position:absolute;top:-9px;right:-8px;width:22px;height:22px;border-radius:50%;border:1px solid var(--accent-gold);background:#141820;color:var(--accent-gold);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-size:0.68rem;">✏️</button>
+          ` : ''}
           <div style="display:flex;align-items:center;gap:0.4rem;text-align:left;">
             <div style="width:30px;height:30px;min-width:30px;border-radius:50%;overflow:hidden;border:1px solid ${isFocus ? 'var(--accent-gold)' : 'rgba(255,255,255,0.2)'};background:rgba(0,0,0,0.4);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
               ${avatarUrl ? `<img src="${avatarUrl}" style="width:100%;height:100%;object-fit:cover;">` : '<i data-lucide="user" style="width:14px;height:14px;color:var(--text-muted);"></i>'}
@@ -1055,25 +1123,25 @@ async function renderInteractiveTree() {
 
     function renderMobileCard(person, role, isFocus = false) {
       if (!person) return '';
-      const pName = person.name || 'Óþekkt';
+      const pName = escapeHtmlSafe(person.name || 'Óþekkt');
       const bYear = person.birth_year ? `f. ${person.birth_year}` : '';
       const dYear = person.death_year ? `d. ${person.death_year}` : '';
       const dates = [bYear, dYear].filter(Boolean).join(' – ');
-      const avatarUrl = person.avatar_url ? (person.avatar_url.startsWith('images/') ? `/api/proxy_image?url=${encodeURIComponent(person.avatar_url)}` : person.avatar_url) : '';
+      const avatarUrl = getDisplayAvatarSrc(person.avatar_url || '');
 
       return `
-        <div class="mobile-tree-card ${isFocus ? 'focus' : ''}" onclick="selectPerson('${person.id}')">
+        <div class="mobile-tree-card ${isFocus ? 'focus' : ''}" onclick="${isFocus ? 'openEditPersonModal()' : `selectPerson('${person.id}')`}">
           <div style="width:38px;height:38px;border-radius:50%;overflow:hidden;border:1.5px solid ${isFocus ? 'var(--accent-gold)' : 'rgba(255,255,255,0.2)'};background:rgba(0,0,0,0.4);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
             ${avatarUrl ? `<img src="${avatarUrl}" style="width:100%;height:100%;object-fit:cover;">` : '<i data-lucide="user" style="width:18px;height:18px;color:var(--text-muted);"></i>'}
           </div>
           <div style="flex-grow:1;overflow:hidden;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
               <span style="font-weight:600;font-size:0.88rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pName}</span>
-              ${role ? `<span style="font-size:0.68rem;color:var(--accent-gold);background:rgba(184,134,11,0.15);padding:1px 6px;border-radius:4px;">${role}</span>` : ''}
+              ${role ? `<span style="font-size:0.68rem;color:var(--accent-gold);background:rgba(184,134,11,0.15);padding:1px 6px;border-radius:4px;flex-shrink:0;">${role}</span>` : ''}
             </div>
             <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">${dates}</div>
           </div>
-          <i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--accent-gold);flex-shrink:0;"></i>
+          ${isFocus ? '<span style="font-size:0.72rem;color:var(--accent-gold);font-weight:600;flex-shrink:0;">✏️ Breyta</span>' : '<i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--accent-gold);flex-shrink:0;"></i>'}
         </div>
       `;
     }
@@ -1087,12 +1155,12 @@ async function renderInteractiveTree() {
           <div style="font-size:0.68rem;font-weight:bold;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">👵👴 Afar & Ömmur</div>
           <div style="display:flex;justify-content:space-around;width:100%;gap:0.6rem;">
             <div style="display:flex;gap:0.4rem;">
-              ${renderNode(pGrandParents.ff, 'Föðurafi')}
-              ${renderNode(pGrandParents.fm, 'Föðuramma')}
+              ${renderNode(pGrandParents.ff, 'Föðurafi', false, fam.father ? { targetId: fam.father.id, targetName: fam.father.name, relType: 'father' } : null)}
+              ${renderNode(pGrandParents.fm, 'Föðuramma', false, fam.father ? { targetId: fam.father.id, targetName: fam.father.name, relType: 'mother' } : null)}
             </div>
             <div style="display:flex;gap:0.4rem;">
-              ${renderNode(pGrandParents.mf, 'Móðurafi')}
-              ${renderNode(pGrandParents.mm, 'Móðuramma')}
+              ${renderNode(pGrandParents.mf, 'Móðurafi', false, fam.mother ? { targetId: fam.mother.id, targetName: fam.mother.name, relType: 'father' } : null)}
+              ${renderNode(pGrandParents.mm, 'Móðuramma', false, fam.mother ? { targetId: fam.mother.id, targetName: fam.mother.name, relType: 'mother' } : null)}
             </div>
           </div>
         </div>
@@ -1106,8 +1174,8 @@ async function renderInteractiveTree() {
         <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;">
           <div style="font-size:0.68rem;font-weight:bold;color:var(--accent-gold);text-transform:uppercase;letter-spacing:0.5px;">👨‍👩‍👦 Foreldrar</div>
           <div style="display:flex;justify-content:center;gap:1.5rem;">
-            ${renderNode(fam.father, 'Faðir')}
-            ${renderNode(fam.mother, 'Móðir')}
+            ${renderNode(fam.father, 'Faðir', false, { targetId: p.id, targetName: p.name, relType: 'father' })}
+            ${renderNode(fam.mother, 'Móðir', false, { targetId: p.id, targetName: p.name, relType: 'mother' })}
           </div>
         </div>
 
@@ -1115,76 +1183,109 @@ async function renderInteractiveTree() {
 
         <!-- Valin persóna & Maki -->
         <div style="display:flex;flex-direction:column;align-items:center;gap:0.3rem;">
-          <div style="display:flex;align-items:center;gap:0.8rem;background:rgba(184,134,11,0.08);padding:0.5rem 0.8rem;border-radius:10px;border:1px solid rgba(184,134,11,0.25);">
+          <div style="display:flex;align-items:center;gap:0.8rem;flex-wrap:wrap;justify-content:center;background:rgba(184,134,11,0.08);padding:0.5rem 0.8rem;border-radius:10px;border:1px solid rgba(184,134,11,0.25);">
             ${renderNode(p, 'Valin persóna', true)}
             ${(fam.spouse && fam.spouse.length > 0) ? `
-              <div style="display:flex;align-items:center;gap:0.35rem;">
+              <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
                 <span style="font-size:1rem;" title="Maki">💍</span>
-                <div style="display:flex;gap:0.4rem;">
+                <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
                   ${fam.spouse.map(s => renderNode(s, 'Maki')).join('')}
                 </div>
+                <button type="button" class="tree-quick-pill" title="Bæta við maka" onclick="openAddRelationModal('spouse')">+ Maki</button>
               </div>
-            ` : ''}
+            ` : `
+              <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">💍 + Maki</button>
+            `}
           </div>
         </div>
 
         <!-- Systkini -->
-        ${(fam.siblings && fam.siblings.length > 0) ? `
-          <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;margin-top:-0.2rem;">
-            <div style="font-size:0.68rem;font-weight:bold;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">👫 Systkini (${fam.siblings.length})</div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;margin-top:-0.1rem;">
+          <div style="display:flex;align-items:center;gap:0.5rem;">
+            <span style="font-size:0.68rem;font-weight:bold;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">👫 Systkini (${(fam.siblings || []).length})</span>
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('sibling')">+ Systkini</button>
+          </div>
+          ${(fam.siblings && fam.siblings.length > 0) ? `
             <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.4rem;max-width:850px;">
               ${fam.siblings.map(s => renderNode(s, 'Systkini')).join('')}
             </div>
-          </div>
-        ` : ''}
+          ` : ''}
+        </div>
 
         <!-- Börn -->
-        ${(fam.children && fam.children.length > 0) ? `
-          <div style="width:1.5px;height:14px;background:var(--accent-gold);"></div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;width:100%;">
-            <div style="font-size:0.68rem;font-weight:bold;color:var(--accent-gold);text-transform:uppercase;letter-spacing:0.5px;">👶 Börn & Afkomendur (${fam.children.length})</div>
+        <div style="width:1.5px;height:14px;background:var(--accent-gold);"></div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:0.3rem;width:100%;">
+          <div style="display:flex;align-items:center;gap:0.5rem;">
+            <span style="font-size:0.68rem;font-weight:bold;color:var(--accent-gold);text-transform:uppercase;letter-spacing:0.5px;">👶 Börn & Afkomendur (${(fam.children || []).length})</span>
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('child')">+ Barn</button>
+          </div>
+          ${(fam.children && fam.children.length > 0) ? `
             <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.5rem;max-width:850px;">
               ${fam.children.map(c => renderNode(c, 'Barn')).join('')}
             </div>
-          </div>
-        ` : '<div style="color:var(--text-muted);font-size:0.7rem;margin-top:0.25rem;">Engin börn skráð í þessari grein.</div>'}
+          ` : '<div style="color:var(--text-muted);font-size:0.7rem;">Engin börn skráð í þessari grein.</div>'}
+        </div>
       </div>
     `;
 
     // 2. MOBILE CARD FLOW (Responsive Vertical Flow for Phones)
     const grandList = [pGrandParents.ff, pGrandParents.fm, pGrandParents.mf, pGrandParents.mm].filter(Boolean);
-    const parentList = [fam.father, fam.mother].filter(Boolean);
 
     let mobileHtml = `
       <div class="tree-container-mobile">
         
         <!-- Focus Person -->
         <div class="mobile-tree-section" style="border-color:var(--accent-gold);background:rgba(184,134,11,0.06);">
-          <div class="mobile-tree-header"><i data-lucide="user-check" style="width:14px;height:14px;"></i> Valin persóna</div>
+          <div class="mobile-tree-header" style="justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="user-check" style="width:14px;height:14px;"></i> Valin persóna</span>
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">+ Ættingi</button>
+          </div>
           <div class="mobile-tree-cards">
             ${renderMobileCard(p, 'Aðalpersóna', true)}
           </div>
         </div>
 
-        <!-- Makar -->
-        ${(fam.spouse && fam.spouse.length > 0) ? `
-          <div class="mobile-tree-section">
-            <div class="mobile-tree-header"><i data-lucide="heart" style="width:14px;height:14px;"></i> Maki (${fam.spouse.length})</div>
-            <div class="mobile-tree-cards">
-              ${fam.spouse.map(s => renderMobileCard(s, 'Maki')).join('')}
-            </div>
+        <!-- Foreldrar (always shown so missing parents can be tapped directly) -->
+        <div class="mobile-tree-section">
+          <div class="mobile-tree-header"><i data-lucide="users" style="width:14px;height:14px;"></i> Foreldrar</div>
+          <div class="mobile-tree-cards">
+            ${fam.father ? renderMobileCard(fam.father, 'Faðir') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('father')">+ Bæta við föður</button>`}
+            ${fam.mother ? renderMobileCard(fam.mother, 'Móðir') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('mother')">+ Bæta við móður</button>`}
           </div>
-        ` : ''}
+        </div>
 
-        <!-- Foreldrar -->
-        ${parentList.length > 0 ? `
-          <div class="mobile-tree-section">
-            <div class="mobile-tree-header"><i data-lucide="users" style="width:14px;height:14px;"></i> Foreldrar (${parentList.length})</div>
-            <div class="mobile-tree-cards">
-              ${parentList.map(par => renderMobileCard(par, par.id === fam.father?.id ? 'Faðir' : 'Móðir')).join('')}
-            </div>
+        <!-- Makar -->
+        <div class="mobile-tree-section">
+          <div class="mobile-tree-header" style="justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="heart" style="width:14px;height:14px;"></i> Maki (${(fam.spouse || []).length})</span>
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('spouse')">+ Maki</button>
           </div>
-        ` : ''}
+          <div class="mobile-tree-cards">
+            ${(fam.spouse && fam.spouse.length > 0) ? fam.spouse.map(s => renderMobileCard(s, 'Maki')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('spouse')">💍 + Bæta við maka</button>`}
+          </div>
+        </div>
+
+        <!-- Börn & Afkomendur -->
+        <div class="mobile-tree-section">
+          <div class="mobile-tree-header" style="justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="baby" style="width:14px;height:14px;"></i> Börn (${(fam.children || []).length})</span>
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('child')">+ Barn</button>
+          </div>
+          <div class="mobile-tree-cards">
+            ${(fam.children && fam.children.length > 0) ? fam.children.map(c => renderMobileCard(c, 'Barn')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('child')">👶 + Bæta við barni</button>`}
+          </div>
+        </div>
+
+        <!-- Systkini -->
+        <div class="mobile-tree-section">
+          <div class="mobile-tree-header" style="justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="user-plus" style="width:14px;height:14px;"></i> Systkini (${(fam.siblings || []).length})</span>
+            <button type="button" class="tree-quick-pill" onclick="openAddRelationModal('sibling')">+ Systkini</button>
+          </div>
+          <div class="mobile-tree-cards">
+            ${(fam.siblings && fam.siblings.length > 0) ? fam.siblings.map(s => renderMobileCard(s, 'Systkini')).join('') : `<button type="button" class="mobile-tree-add-card" onclick="openAddRelationModal('sibling')">+ Bæta við systkini</button>`}
+          </div>
+        </div>
 
         <!-- Afar og Ömmur -->
         ${grandList.length > 0 ? `
@@ -1192,26 +1293,6 @@ async function renderInteractiveTree() {
             <div class="mobile-tree-header"><i data-lucide="history" style="width:14px;height:14px;"></i> Afar & Ömmur (${grandList.length})</div>
             <div class="mobile-tree-cards">
               ${grandList.map(g => renderMobileCard(g, 'Afi/Amma')).join('')}
-            </div>
-          </div>
-        ` : ''}
-
-        <!-- Systkini -->
-        ${(fam.siblings && fam.siblings.length > 0) ? `
-          <div class="mobile-tree-section">
-            <div class="mobile-tree-header"><i data-lucide="user-plus" style="width:14px;height:14px;"></i> Systkini (${fam.siblings.length})</div>
-            <div class="mobile-tree-cards">
-              ${fam.siblings.map(s => renderMobileCard(s, 'Systkini')).join('')}
-            </div>
-          </div>
-        ` : ''}
-
-        <!-- Börn & Afkomendur -->
-        ${(fam.children && fam.children.length > 0) ? `
-          <div class="mobile-tree-section">
-            <div class="mobile-tree-header"><i data-lucide="baby" style="width:14px;height:14px;"></i> Börn & Afkomendur (${fam.children.length})</div>
-            <div class="mobile-tree-cards">
-              ${fam.children.map(c => renderMobileCard(c, 'Barn')).join('')}
             </div>
           </div>
         ` : ''}
@@ -2093,6 +2174,7 @@ window.rollbackPersonVersion = async function(historyId) {
   }
 };
 
+
 window.openTreeSnapshotsModal = async function() {
   const modal = document.getElementById('modal-tree-snapshots');
   const listEl = document.getElementById('tree-snapshots-list');
@@ -2166,6 +2248,591 @@ window.createNewTreeSnapshot = async function() {
       showToast('Villa: ' + data.message);
     }
   } catch(err) {
+    showToast('Villa: ' + err.message);
+  }
+};
+
+// ============================================================================
+// FULL PERSON, RELATIVE, RELATIONSHIP, AVATAR & SOURCE EDITING UI
+// ============================================================================
+
+function getDisplayAvatarSrc(avatarUrl) {
+  if (!avatarUrl) return '';
+  if (avatarUrl.startsWith('images/')) {
+    const isStatic = !!window.SAGA_IS_STATIC || window.location.hostname.includes('github.io');
+    return isStatic ? `./${avatarUrl}` : `/api/proxy_image?url=${encodeURIComponent(avatarUrl)}`;
+  }
+  return avatarUrl;
+}
+
+function wireDialogLightDismiss() {
+  document.querySelectorAll('dialog.saga-dialog').forEach(dlg => {
+    if (dlg.dataset.lightDismissWired) return;
+    dlg.dataset.lightDismissWired = '1';
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', wireDialogLightDismiss);
+} else {
+  wireDialogLightDismiss();
+}
+
+window.updateLocalEditsBadge = function() {
+  const btn = document.getElementById('btn-export-local-edits');
+  const lbl = document.getElementById('local-edits-count-label');
+  if (!btn || !lbl) return;
+  if (window.SAGA_IS_STATIC && typeof window.getLocalEditsCount === 'function') {
+    const n = window.getLocalEditsCount();
+    if (n > 0) {
+      lbl.textContent = String(n);
+      btn.style.display = 'inline-flex';
+      return;
+    }
+  }
+  btn.style.display = 'none';
+};
+
+window.handleExportLocalEdits = function() {
+  if (typeof window.exportLocalEdits !== 'function') return;
+  window.exportLocalEdits();
+  showToast('✓ Breytingar fluttar út sem JSON! (keyrðu apply_exported_edits.py til að vista í grunn)');
+};
+
+function syncPersonInLocalList(updatedPerson) {
+  if (!updatedPerson || !updatedPerson.id) return;
+  state.people = state.people || [];
+  const idx = state.people.findIndex(p => p.id === updatedPerson.id);
+  if (idx >= 0) {
+    state.people[idx] = Object.assign({}, state.people[idx], updatedPerson);
+  } else {
+    state.people.push(Object.assign({}, updatedPerson));
+  }
+  const statsEl = document.getElementById('tree-stats');
+  if (statsEl) statsEl.textContent = `${state.people.length} færslur`;
+  const q = document.getElementById('search-input')?.value || '';
+  if (q.trim()) {
+    filterPeopleList(q);
+  } else {
+    renderPeopleList(state.people);
+  }
+}
+
+async function refreshPeopleListFromApi() {
+  const treeId = getActiveTreeId();
+  try {
+    const res = await fetch(`/api/tree?id=${encodeURIComponent(treeId)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.people)) {
+      state.people = data.people;
+      const statsEl = document.getElementById('tree-stats');
+      if (statsEl) statsEl.textContent = `${state.people.length} færslur`;
+      const q = document.getElementById('search-input')?.value || '';
+      if (q.trim()) filterPeopleList(q);
+      else renderPeopleList(state.people);
+    }
+  } catch (e) {
+    console.warn('refreshPeopleListFromApi error:', e);
+  }
+}
+
+function updateEditDialogAvatarPreview(avatarUrl) {
+  const img = document.getElementById('edit-person-avatar-preview');
+  const icon = document.getElementById('edit-person-avatar-icon');
+  const rmBtn = document.getElementById('edit-person-avatar-remove-btn');
+  if (!img || !icon) return;
+  if (avatarUrl) {
+    img.src = getDisplayAvatarSrc(avatarUrl);
+    img.style.display = 'block';
+    icon.style.display = 'none';
+    if (rmBtn) rmBtn.style.display = 'inline-flex';
+  } else {
+    img.src = '';
+    img.style.display = 'none';
+    icon.style.display = 'block';
+    if (rmBtn) rmBtn.style.display = 'none';
+  }
+}
+
+window.openEditPersonModal = function() {
+  const p = state.personDetails && state.personDetails.person;
+  if (!p) {
+    showToast('Veldu einstakling fyrst.');
+    return;
+  }
+  wireDialogLightDismiss();
+  const dlg = document.getElementById('dialog-edit-person');
+  if (!dlg) return;
+
+  document.getElementById('edit-person-heading').textContent = `Breyta: ${p.name || 'Einstaklingur'}`;
+  document.getElementById('edit-person-id').value = p.id || '';
+  document.getElementById('edit-p-name').value = p.name || '';
+  document.getElementById('edit-p-given').value = p.given_names || '';
+  document.getElementById('edit-p-surname').value = p.surname || '';
+  document.getElementById('edit-p-sex').value = (p.sex || '').toUpperCase();
+  document.getElementById('edit-p-descendants').value = p.descendant_count || '';
+  document.getElementById('edit-p-birth-date').value = p.birth_date || '';
+  document.getElementById('edit-p-birth-year').value = p.birth_year || '';
+  document.getElementById('edit-p-birth-place').value = p.birth_place || '';
+  document.getElementById('edit-p-death-date').value = p.death_date || '';
+  document.getElementById('edit-p-death-year').value = p.death_year || '';
+  document.getElementById('edit-p-death-place').value = p.death_place || '';
+  document.getElementById('edit-p-notes').value = p.notes || '';
+
+  const avatarSec = document.getElementById('edit-person-avatar-section');
+  if (avatarSec) avatarSec.style.display = 'flex';
+  updateEditDialogAvatarPreview(p.avatar_url || '');
+  const avInput = document.getElementById('edit-person-avatar-input');
+  if (avInput) avInput.value = '';
+
+  const delBtn = document.getElementById('btn-delete-person-in-dialog');
+  if (delBtn) delBtn.style.display = 'inline-flex';
+  const submitBtn = document.getElementById('btn-submit-edit-person');
+  if (submitBtn) submitBtn.textContent = '💾 Vista breytingar';
+
+  dlg.showModal();
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+};
+
+window.openCreatePersonModal = function() {
+  wireDialogLightDismiss();
+  const dlg = document.getElementById('dialog-edit-person');
+  if (!dlg) return;
+
+  document.getElementById('edit-person-heading').textContent = 'Nýr einstaklingur í ættartré';
+  document.getElementById('edit-person-id').value = '';
+  document.getElementById('form-edit-person').reset();
+
+  const avatarSec = document.getElementById('edit-person-avatar-section');
+  if (avatarSec) avatarSec.style.display = 'flex';
+  updateEditDialogAvatarPreview('');
+  const avInput = document.getElementById('edit-person-avatar-input');
+  if (avInput) avInput.value = '';
+
+  const delBtn = document.getElementById('btn-delete-person-in-dialog');
+  if (delBtn) delBtn.style.display = 'none';
+  const submitBtn = document.getElementById('btn-submit-edit-person');
+  if (submitBtn) submitBtn.textContent = '➕ Bæta við einstaklingi';
+
+  dlg.showModal();
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  setTimeout(() => document.getElementById('edit-p-name')?.focus(), 50);
+};
+
+window.closeEditPersonModal = function() {
+  const dlg = document.getElementById('dialog-edit-person');
+  if (dlg && dlg.open) dlg.close();
+};
+
+window.handleEditDialogAvatarChange = async function(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const pid = document.getElementById('edit-person-id')?.value || '';
+
+  // Immediate preview
+  const previewUrl = URL.createObjectURL(file);
+  updateEditDialogAvatarPreview(previewUrl);
+
+  // If editing existing person, upload immediately
+  if (pid) {
+    showToast('Hleð upp prófílmynd... ⏳');
+    try {
+      const formData = new FormData();
+      formData.append('avatar', file);
+      const res = await fetch(`/api/upload_avatar?id=${encodeURIComponent(pid)}`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Villa við upphleðslu');
+      if (data.details) {
+        state.personDetails = data.details;
+        renderPersonProfile(data.details);
+        syncPersonInLocalList(data.details.person);
+        updateEditDialogAvatarPreview(data.details.person.avatar_url || '');
+      }
+      showToast('✓ Prófílmynd uppfærð!');
+    } catch (err) {
+      showToast('Villa við mynd: ' + err.message);
+    }
+  }
+};
+
+window.removeProfileAvatarFromDialog = async function() {
+  const pid = document.getElementById('edit-person-id')?.value || '';
+  if (!pid) {
+    const avInput = document.getElementById('edit-person-avatar-input');
+    if (avInput) avInput.value = '';
+    updateEditDialogAvatarPreview('');
+    return;
+  }
+  await removeProfileAvatar();
+  updateEditDialogAvatarPreview('');
+};
+
+window.submitEditPersonForm = async function(e) {
+  if (e) e.preventDefault();
+  const pid = (document.getElementById('edit-person-id')?.value || '').trim();
+  const payload = {
+    id: pid || undefined,
+    tree_id: getActiveTreeId(),
+    name: document.getElementById('edit-p-name')?.value.trim() || '',
+    given_names: document.getElementById('edit-p-given')?.value.trim() || '',
+    surname: document.getElementById('edit-p-surname')?.value.trim() || '',
+    sex: document.getElementById('edit-p-sex')?.value || '',
+    descendant_count: document.getElementById('edit-p-descendants')?.value.trim() || '',
+    birth_date: document.getElementById('edit-p-birth-date')?.value.trim() || '',
+    birth_year: document.getElementById('edit-p-birth-year')?.value.trim() || '',
+    birth_place: document.getElementById('edit-p-birth-place')?.value.trim() || '',
+    death_date: document.getElementById('edit-p-death-date')?.value.trim() || '',
+    death_year: document.getElementById('edit-p-death-year')?.value.trim() || '',
+    death_place: document.getElementById('edit-p-death-place')?.value.trim() || '',
+    notes: document.getElementById('edit-p-notes')?.value || ''
+  };
+
+  if (!payload.name) {
+    showToast('Vinsamlegast sláðu inn nafn.');
+    return;
+  }
+
+  const endpoint = pid ? '/api/update_person' : '/api/create_person';
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gat ekki vistað');
+
+    let targetId = pid || data.person_id || (data.details && data.details.person && data.details.person.id);
+
+    // If creating a new person and user picked a photo in the dialog, upload it now!
+    const avInput = document.getElementById('edit-person-avatar-input');
+    if (!pid && targetId && avInput && avInput.files && avInput.files[0]) {
+      const formData = new FormData();
+      formData.append('avatar', avInput.files[0]);
+      const avRes = await fetch(`/api/upload_avatar?id=${encodeURIComponent(targetId)}`, {
+        method: 'POST',
+        body: formData
+      });
+      if (avRes.ok) {
+        const avData = await avRes.json();
+        if (avData.details) data.details = avData.details;
+      }
+    }
+
+    closeEditPersonModal();
+    if (data.details && data.details.person) {
+      state.selectedPersonId = data.details.person.id;
+      syncPersonInLocalList(data.details.person);
+      const emptyView = document.getElementById('empty-state-view');
+      const wsView = document.getElementById('person-workspace-view');
+      if (emptyView) emptyView.style.display = 'none';
+      if (wsView) wsView.style.display = 'grid';
+      renderPersonProfile(data.details);
+    }
+    showToast(data.message || '✓ Vistað!');
+  } catch (err) {
+    showToast('Villa: ' + err.message);
+  }
+};
+
+window.deleteCurrentPerson = async function() {
+  const p = state.personDetails && state.personDetails.person;
+  if (!p) return;
+  if (!confirm(`Ertu viss um að þú viljir eyða ${p.name} og öllum tengslum?`)) return;
+
+  try {
+    const res = await fetch('/api/delete_person', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: p.id })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gat ekki eytt');
+
+    closeEditPersonModal();
+    state.people = (state.people || []).filter(x => x.id !== p.id);
+    const statsEl = document.getElementById('tree-stats');
+    if (statsEl) statsEl.textContent = `${state.people.length} færslur`;
+    renderPeopleList(state.people);
+    showToast(data.message || 'Einstaklingi eytt.');
+    if (state.people.length > 0) {
+      selectPerson(state.people[0].id);
+    }
+  } catch (err) {
+    showToast('Villa: ' + err.message);
+  }
+};
+
+// --- Add / Link / Remove Relative & Relationship ---
+let activeRelationMode = 'existing';
+let relationTargetPersonId = null;
+
+window.openAddRelationModal = function(defaultType = 'spouse', targetPersonId = null, targetPersonName = null) {
+  const p = state.personDetails && state.personDetails.person;
+  const effectiveId = targetPersonId || (p && p.id) || state.selectedPersonId;
+  const effectiveName = targetPersonName || (p && p.name) || '';
+  if (!effectiveId) {
+    showToast('Veldu einstakling fyrst.');
+    return;
+  }
+  relationTargetPersonId = effectiveId;
+  wireDialogLightDismiss();
+  const dlg = document.getElementById('dialog-add-relation');
+  if (!dlg) return;
+
+  document.getElementById('form-add-relation').reset();
+  document.getElementById('rel-subject-name').textContent = effectiveName;
+  document.getElementById('rel-type-select').value = defaultType;
+  document.getElementById('rel-selected-existing-id').value = '';
+  const summary = document.getElementById('rel-selected-summary');
+  if (summary) summary.style.display = 'none';
+
+  switchRelationMode('existing');
+  onRelationTypeChange();
+  filterExistingRelationCandidates('');
+
+  dlg.showModal();
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  setTimeout(() => document.getElementById('rel-existing-search')?.focus(), 50);
+};
+
+window.closeAddRelationModal = function() {
+  const dlg = document.getElementById('dialog-add-relation');
+  if (dlg && dlg.open) dlg.close();
+};
+
+window.switchRelationMode = function(mode) {
+  activeRelationMode = mode === 'new' ? 'new' : 'existing';
+  const tabEx = document.getElementById('rel-tab-existing');
+  const tabNew = document.getElementById('rel-tab-new');
+  const panelEx = document.getElementById('rel-panel-existing');
+  const panelNew = document.getElementById('rel-panel-new');
+  if (tabEx) {
+    tabEx.classList.toggle('active', activeRelationMode === 'existing');
+    tabEx.setAttribute('aria-selected', String(activeRelationMode === 'existing'));
+  }
+  if (tabNew) {
+    tabNew.classList.toggle('active', activeRelationMode === 'new');
+    tabNew.setAttribute('aria-selected', String(activeRelationMode === 'new'));
+  }
+  if (panelEx) panelEx.style.display = activeRelationMode === 'existing' ? 'flex' : 'none';
+  if (panelNew) panelNew.style.display = activeRelationMode === 'new' ? 'block' : 'none';
+
+  const newNameInput = document.getElementById('rel-new-name');
+  if (newNameInput) newNameInput.required = (activeRelationMode === 'new');
+  if (activeRelationMode === 'new') {
+    setTimeout(() => newNameInput?.focus(), 40);
+  }
+};
+
+window.onRelationTypeChange = function() {
+  const relType = document.getElementById('rel-type-select')?.value || 'spouse';
+  const sexEl = document.getElementById('rel-new-sex');
+  if (sexEl) {
+    if (relType === 'father') sexEl.value = 'M';
+    else if (relType === 'mother') sexEl.value = 'F';
+  }
+};
+
+window.filterExistingRelationCandidates = function(query) {
+  const listEl = document.getElementById('rel-existing-picker-list');
+  if (!listEl) return;
+  const selfId = relationTargetPersonId || state.selectedPersonId;
+  const selectedId = document.getElementById('rel-selected-existing-id')?.value || '';
+  const qNorm = normalizeText(query || '');
+
+  const candidates = (state.people || []).filter(p => {
+    if (p.id === selfId) return false;
+    if (!qNorm) return true;
+    const hay = normalizeText(`${p.name || ''} ${p.birth_year || ''} ${p.birth_place || ''}`);
+    return hay.includes(qNorm);
+  }).slice(0, 40);
+
+  if (candidates.length === 0) {
+    listEl.innerHTML = '<div style="padding:0.9rem;text-align:center;font-size:0.82rem;color:var(--text-muted);">Enginn fannst. Skiptu yfir í „Búa til nýjan ættingja“ hér að ofan.</div>';
+    return;
+  }
+
+  listEl.innerHTML = candidates.map(c => {
+    const yrs = [c.birth_year ? `f. ${c.birth_year}` : '', c.death_year ? `d. ${c.death_year}` : ''].filter(Boolean).join(' – ');
+    const safeId = escapeHtmlSafe(c.id);
+    const safeName = escapeHtmlSafe(c.name || 'Óþekkt nafn');
+    const safeYrs = escapeHtmlSafe(yrs);
+    const isSel = c.id === selectedId;
+    return `
+      <button type="button" class="saga-picker-item ${isSel ? 'selected' : ''}" onclick="selectExistingRelationCandidate('${safeId}', '${safeName}${yrs ? ' (' + safeYrs + ')' : ''}')">
+        <span>${safeName}</span>
+        <span style="font-size:0.75rem;color:var(--text-muted);">${safeYrs}</span>
+      </button>
+    `;
+  }).join('');
+};
+
+window.selectExistingRelationCandidate = function(id, label) {
+  document.getElementById('rel-selected-existing-id').value = id;
+  const summary = document.getElementById('rel-selected-summary');
+  if (summary) {
+    summary.textContent = `✓ Valinn einstaklingur: ${label}`;
+    summary.style.display = 'block';
+  }
+  filterExistingRelationCandidates(document.getElementById('rel-existing-search')?.value || '');
+};
+
+window.submitAddRelationForm = async function(e) {
+  if (e) e.preventDefault();
+  const personId = relationTargetPersonId || state.selectedPersonId;
+  if (!personId) return;
+  const relation_type = document.getElementById('rel-type-select')?.value || 'spouse';
+
+  const payload = {
+    person_id: personId,
+    tree_id: getActiveTreeId(),
+    relation_type
+  };
+
+  if (activeRelationMode === 'existing') {
+    const relId = (document.getElementById('rel-selected-existing-id')?.value || '').trim();
+    if (!relId) {
+      showToast('Veldu einstakling af listanum (eða búðu til nýjan).');
+      return;
+    }
+    payload.related_id = relId;
+  } else {
+    const relName = (document.getElementById('rel-new-name')?.value || '').trim();
+    if (!relName) {
+      showToast('Sláðu inn nafn á nýjum ættingja.');
+      return;
+    }
+    payload.name = relName;
+    payload.sex = document.getElementById('rel-new-sex')?.value || '';
+    payload.birth_year = document.getElementById('rel-new-birth-year')?.value.trim() || '';
+    payload.birth_date = document.getElementById('rel-new-birth-date')?.value.trim() || '';
+    payload.birth_place = document.getElementById('rel-new-birth-place')?.value.trim() || '';
+    payload.death_date = document.getElementById('rel-new-death-date')?.value.trim() || '';
+    payload.death_place = document.getElementById('rel-new-death-place')?.value.trim() || '';
+    payload.notes = document.getElementById('rel-new-notes')?.value.trim() || '';
+  }
+
+  try {
+    const res = await fetch('/api/add_relation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gat ekki vistað tengsl');
+
+    closeAddRelationModal();
+    if (data.created_new) {
+      await refreshPeopleListFromApi();
+    }
+    if (personId === state.selectedPersonId && data.details) {
+      renderPersonProfile(data.details);
+    } else if (state.selectedPersonId) {
+      await renderInteractiveTree();
+    }
+    showToast(data.message || '✓ Tengsl vistuð!');
+  } catch (err) {
+    showToast('Villa: ' + err.message);
+  }
+};
+
+window.removeRelation = async function(relType, relatedId, relName) {
+  if (!state.selectedPersonId || !relatedId) return;
+  if (!confirm(`Aftengja ${relName || 'þennan ættingja'}? (Einstaklingurinn sjálfur verður áfram í trénu.)`)) return;
+  try {
+    const res = await fetch('/api/remove_relation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        person_id: state.selectedPersonId,
+        related_id: relatedId,
+        relation_type: relType
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gat ekki fjarlægt tengsl');
+    if (data.details) {
+      renderPersonProfile(data.details);
+    }
+    showToast('✓ Tengsl fjarlægð.');
+  } catch (err) {
+    showToast('Villa: ' + err.message);
+  }
+};
+
+// --- Add / Edit Manual Source ---
+window.openSourceModal = function(sourceId = null) {
+  if (!state.selectedPersonId) {
+    showToast('Veldu einstakling fyrst.');
+    return;
+  }
+  wireDialogLightDismiss();
+  const dlg = document.getElementById('dialog-edit-source');
+  if (!dlg) return;
+
+  document.getElementById('form-edit-source').reset();
+  if (sourceId) {
+    const src = (state.personDetails?.sources || []).find(s => String(s.id) === String(sourceId));
+    document.getElementById('edit-source-heading').textContent = 'Breyta heimild';
+    document.getElementById('edit-source-id').value = String(sourceId);
+    document.getElementById('edit-src-title').value = src?.title || '';
+    document.getElementById('edit-src-link').value = src?.link || '';
+    document.getElementById('edit-src-snippet').value = src?.snippet || '';
+  } else {
+    document.getElementById('edit-source-heading').textContent = 'Bæta við heimild';
+    document.getElementById('edit-source-id').value = '';
+  }
+  dlg.showModal();
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  setTimeout(() => document.getElementById('edit-src-title')?.focus(), 50);
+};
+
+window.closeSourceModal = function() {
+  const dlg = document.getElementById('dialog-edit-source');
+  if (dlg && dlg.open) dlg.close();
+};
+
+window.submitSourceForm = async function(e) {
+  if (e) e.preventDefault();
+  const personId = state.selectedPersonId;
+  if (!personId) return;
+  const sourceId = (document.getElementById('edit-source-id')?.value || '').trim();
+  const title = (document.getElementById('edit-src-title')?.value || '').trim();
+  const link = (document.getElementById('edit-src-link')?.value || '').trim();
+  const snippet = (document.getElementById('edit-src-snippet')?.value || '').trim();
+
+  if (!title) {
+    showToast('Titill heimildar er nauðsynlegur.');
+    return;
+  }
+
+  const endpoint = sourceId ? '/api/update_source' : '/api/add_source';
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_id: sourceId ? Number(sourceId) : undefined,
+        person_id: personId,
+        title,
+        link,
+        snippet
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gat ekki vistað heimild');
+    closeSourceModal();
+    if (data.details) renderPersonProfile(data.details);
+    showToast(data.message || '✓ Heimild vistuð!');
+  } catch (err) {
     showToast('Villa: ' + err.message);
   }
 };

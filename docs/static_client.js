@@ -1,6 +1,114 @@
 // Standalone GitHub Pages Client Adapter with AES-256-GCM End-to-End Encryption
 // Intercepts /api/ calls and serves securely from decrypted in-memory database!
 
+window.SAGA_IS_STATIC = true;
+const LOCAL_EDITS_KEY = 'saga_local_edits_v1';
+
+function loadLocalEdits() {
+  const empty = {
+    updated_people: {},
+    created_people: {},
+    deleted_people: [],
+    added_relations: [],
+    removed_relations: [],
+    added_sources: [],
+    updated_sources: {},
+    deleted_sources: []
+  };
+  try {
+    const raw = localStorage.getItem(LOCAL_EDITS_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw);
+    return Object.assign(empty, parsed || {});
+  } catch (e) {
+    console.warn('Could not read local edits:', e);
+    return empty;
+  }
+}
+
+function saveLocalEdits(edits) {
+  try {
+    localStorage.setItem(LOCAL_EDITS_KEY, JSON.stringify(edits));
+    if (typeof window.updateLocalEditsBadge === 'function') {
+      window.updateLocalEditsBadge();
+    }
+  } catch (e) {
+    console.warn('Could not persist local edits:', e);
+  }
+}
+
+window.getLocalEditsCount = function() {
+  const e = loadLocalEdits();
+  let avatarCount = 0;
+  try {
+    const rawAv = localStorage.getItem('saga_person_avatar_overrides');
+    if (rawAv) avatarCount = Object.keys(JSON.parse(rawAv) || {}).length;
+  } catch (err) {}
+  return (
+    Object.keys(e.updated_people).length +
+    Object.keys(e.created_people).length +
+    e.deleted_people.length +
+    e.added_relations.length +
+    e.removed_relations.length +
+    e.added_sources.length +
+    Object.keys(e.updated_sources).length +
+    e.deleted_sources.length +
+    avatarCount
+  );
+};
+
+window.exportLocalEdits = function() {
+  const edits = loadLocalEdits();
+  const avatarRaw = localStorage.getItem('saga_person_avatar_overrides');
+  const payload = {
+    exported_at: new Date().toISOString(),
+    edits,
+    avatar_overrides: avatarRaw ? JSON.parse(avatarRaw) : {}
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `saga_edits_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 500);
+};
+
+window.clearLocalEdits = function() {
+  localStorage.removeItem(LOCAL_EDITS_KEY);
+  if (typeof window.updateLocalEditsBadge === 'function') {
+    window.updateLocalEditsBadge();
+  }
+};
+
+function extractYearFromDate(dateStr, explicitYear) {
+  const y = String(explicitYear || '').trim();
+  if (y) return y;
+  const m = String(dateStr || '').match(/\b(\d{4})\b/);
+  return m ? m[1] : '';
+}
+
+function splitFullName(fullName, givenNames, surname) {
+  let full = String(fullName || '').trim();
+  let g = String(givenNames || '').trim();
+  let s = String(surname || '').trim();
+  if (full && !g && !s) {
+    const parts = full.split(/\s+/);
+    if (parts.length > 1) {
+      g = parts.slice(0, -1).join(' ');
+      s = parts[parts.length - 1];
+    } else {
+      g = full;
+    }
+  } else if (!full) {
+    full = [g, s].filter(Boolean).join(' ').trim();
+  }
+  return { full, g, s };
+}
+
 let STATIC_DATA = null;
 let encryptedBufferPromise = null;
 let resolveStaticData = null;
@@ -68,7 +176,60 @@ function applyLocalOverrides(data) {
       }
     }
   } catch (e) {
-    console.warn('Error applying local overrides:', e);
+    console.warn('Error applying local avatar overrides:', e);
+  }
+
+  try {
+    const edits = loadLocalEdits();
+    // 1. Created people
+    for (const [pid, pObj] of Object.entries(edits.created_people || {})) {
+      if (!data.people.some(p => p.id === pid)) {
+        data.people.push(Object.assign({}, pObj));
+      }
+    }
+    // 2. Updated people
+    for (const [pid, patch] of Object.entries(edits.updated_people || {})) {
+      const person = data.people.find(p => p.id === pid || p.id === `@${pid}@`);
+      if (person) Object.assign(person, patch);
+    }
+    // 3. Deleted people
+    const delSet = new Set(edits.deleted_people || []);
+    if (delSet.size > 0) {
+      data.people = data.people.filter(p => !delSet.has(p.id));
+      data.relations = (data.relations || []).filter(r => !delSet.has(r.person_id) && !delSet.has(r.related_id));
+      data.sources = (data.sources || []).filter(s => !delSet.has(s.person_id));
+    }
+    // 4. Removed relations
+    for (const rr of (edits.removed_relations || [])) {
+      data.relations = (data.relations || []).filter(r =>
+        !(r.person_id === rr.person_id && r.related_id === rr.related_id && (!rr.relation_type || r.relation_type === rr.relation_type))
+      );
+    }
+    // 5. Added relations
+    data.relations = data.relations || [];
+    for (const ar of (edits.added_relations || [])) {
+      const exists = data.relations.some(r =>
+        r.tree_id === ar.tree_id && r.person_id === ar.person_id && r.related_id === ar.related_id && r.relation_type === ar.relation_type
+      );
+      if (!exists) data.relations.push(Object.assign({}, ar));
+    }
+    // 6. Sources
+    const delSrc = new Set(edits.deleted_sources || []);
+    if (delSrc.size > 0) {
+      data.sources = (data.sources || []).filter(s => !delSrc.has(s.id));
+    }
+    for (const [sid, patch] of Object.entries(edits.updated_sources || {})) {
+      const src = (data.sources || []).find(s => String(s.id) === String(sid));
+      if (src) Object.assign(src, patch);
+    }
+    data.sources = data.sources || [];
+    for (const asrc of (edits.added_sources || [])) {
+      if (!data.sources.some(s => String(s.id) === String(asrc.id))) {
+        data.sources.unshift(Object.assign({}, asrc));
+      }
+    }
+  } catch (e) {
+    console.warn('Error applying local edits:', e);
   }
 }
 
@@ -223,32 +384,12 @@ window.fetch = async function(resource, init) {
       }
       
       if (path.endsWith('/api/person')) {
-        const personId = u.searchParams.get('id');
-        const person = data.people.find(p => p.id === personId);
-        if (!person) {
+        const personId = (u.searchParams.get('id') || '').replace(/@/g, '');
+        const details = getDetailsForPerson(personId);
+        if (!details) {
           return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
         }
-        
-        const personRels = data.relations.filter(r => r.person_id === personId);
-        const fatherRel = personRels.find(r => r.relation_type === 'father');
-        const motherRel = personRels.find(r => r.relation_type === 'mother');
-        const spouseRels = personRels.filter(r => r.relation_type === 'spouse');
-        const childRels = personRels.filter(r => r.relation_type === 'child');
-        
-        const father = fatherRel ? data.people.find(p => p.id === fatherRel.related_id) : null;
-        const mother = motherRel ? data.people.find(p => p.id === motherRel.related_id) : null;
-        const spouse = spouseRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
-        const children = childRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
-        
-        const sources = data.sources.filter(s => s.person_id === personId);
-        const suggestions = (data.suggestions || []).filter(s => s.person_id === personId);
-        
-        return new Response(JSON.stringify({
-          person,
-          family: { father, mother, spouse, children },
-          sources,
-          suggestions
-        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify(details), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       function getDetailsForPerson(pid) {
@@ -260,13 +401,338 @@ window.fetch = async function(resource, init) {
         const motherRel = personRels.find(r => r.relation_type === 'mother');
         const spouseRels = personRels.filter(r => r.relation_type === 'spouse');
         const childRels = personRels.filter(r => r.relation_type === 'child');
+        const siblingRels = personRels.filter(r => r.relation_type === 'sibling');
         const father = fatherRel ? data.people.find(p => p.id === fatherRel.related_id) : null;
         const mother = motherRel ? data.people.find(p => p.id === motherRel.related_id) : null;
         const spouse = spouseRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
         const children = childRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
+        const siblings = siblingRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
         const sources = (data.sources || []).filter(s => s.person_id === cleanId || s.person_id === `@${cleanId}@`);
         const suggestions = (data.suggestions || []).filter(s => s.person_id === cleanId || s.person_id === `@${cleanId}@`);
-        return { person, family: { father, mother, spouse, children }, sources, suggestions };
+        return { person, family: { father, mother, spouse, children, siblings }, sources, suggestions };
+      }
+
+      function parseJsonBody() {
+        try {
+          if (init && typeof init.body === 'string' && init.body.trim()) {
+            return JSON.parse(init.body);
+          }
+        } catch (e) {}
+        return {};
+      }
+
+      if (path.endsWith('/api/update_person')) {
+        const body = parseJsonBody();
+        const personId = String(body.id || u.searchParams.get('id') || '').replace(/@/g, '').trim();
+        const person = data.people.find(p => p.id === personId || p.id === `@${personId}@`);
+        if (!person) {
+          return new Response(JSON.stringify({ error: 'Einstaklingur fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+        const { full, g, s } = splitFullName(
+          body.name !== undefined ? body.name : person.name,
+          body.given_names !== undefined ? body.given_names : (person.given_names || ''),
+          body.surname !== undefined ? body.surname : (person.surname || '')
+        );
+        if (!full) {
+          return new Response(JSON.stringify({ error: 'Nafn má ekki vera autt.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        const birth_date = String(body.birth_date !== undefined ? body.birth_date : (person.birth_date || '')).trim();
+        let birth_year;
+        if (body.birth_year !== undefined) {
+          birth_year = extractYearFromDate(birth_date, body.birth_year);
+        } else if (birth_date !== String(person.birth_date || '').trim()) {
+          birth_year = extractYearFromDate(birth_date, '') || (person.birth_year || '');
+        } else {
+          birth_year = person.birth_year || '';
+        }
+        const death_date = String(body.death_date !== undefined ? body.death_date : (person.death_date || '')).trim();
+        let death_year;
+        if (body.death_year !== undefined) {
+          death_year = extractYearFromDate(death_date, body.death_year);
+        } else if (death_date !== String(person.death_date || '').trim()) {
+          death_year = extractYearFromDate(death_date, '') || (person.death_year || '');
+        } else {
+          death_year = person.death_year || '';
+        }
+
+        const patch = {
+          name: full,
+          given_names: g,
+          surname: s,
+          sex: String(body.sex !== undefined ? body.sex : (person.sex || '')).trim().toUpperCase(),
+          birth_date,
+          birth_year,
+          birth_place: String(body.birth_place !== undefined ? body.birth_place : (person.birth_place || '')).trim(),
+          death_date,
+          death_year,
+          death_place: String(body.death_place !== undefined ? body.death_place : (person.death_place || '')).trim(),
+          descendant_count: String(body.descendant_count !== undefined ? body.descendant_count : (person.descendant_count || '')).trim() || null,
+          notes: body.notes !== undefined ? String(body.notes || '') : (person.notes || ''),
+          updated_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+        };
+        Object.assign(person, patch);
+
+        const edits = loadLocalEdits();
+        if (edits.created_people[person.id]) {
+          Object.assign(edits.created_people[person.id], patch);
+        } else {
+          edits.updated_people[person.id] = Object.assign(edits.updated_people[person.id] || {}, patch);
+        }
+        saveLocalEdits(edits);
+
+        const details = getDetailsForPerson(person.id);
+        return new Response(JSON.stringify({ status: 'success', message: `Upplýsingar um ${full} vistaðar (í vafra)!`, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/create_person')) {
+        const body = parseJsonBody();
+        const treeId = String(body.tree_id || u.searchParams.get('tree') || 'sigurjon').trim() || 'sigurjon';
+        const { full, g, s } = splitFullName(body.name || '', body.given_names || '', body.surname || '');
+        if (!full) {
+          return new Response(JSON.stringify({ error: 'Nafn er nauðsynlegt.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        const birth_date = String(body.birth_date || '').trim();
+        const birth_year = extractYearFromDate(birth_date, body.birth_year || '');
+        const death_date = String(body.death_date || '').trim();
+        const death_year = extractYearFromDate(death_date, body.death_year || '');
+        const newId = `I_ADD_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+        const newPerson = {
+          id: newId,
+          tree_id: treeId,
+          name: full,
+          given_names: g,
+          surname: s,
+          sex: String(body.sex || '').trim().toUpperCase(),
+          birth_date,
+          birth_year,
+          birth_place: String(body.birth_place || '').trim(),
+          death_date,
+          death_year,
+          death_place: String(body.death_place || '').trim(),
+          avatar_url: null,
+          avatar_verified: 0,
+          descendant_count: String(body.descendant_count || '').trim() || null,
+          notes: String(body.notes || ''),
+          updated_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+        };
+        data.people.push(newPerson);
+
+        const edits = loadLocalEdits();
+        edits.created_people[newId] = newPerson;
+        saveLocalEdits(edits);
+
+        const details = getDetailsForPerson(newId);
+        return new Response(JSON.stringify({ status: 'success', message: `${full} bætt við (í vafra)!`, person_id: newId, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/delete_person')) {
+        const body = parseJsonBody();
+        const personId = String(body.id || u.searchParams.get('id') || '').replace(/@/g, '').trim();
+        const person = data.people.find(p => p.id === personId || p.id === `@${personId}@`);
+        if (!person) {
+          return new Response(JSON.stringify({ error: 'Einstaklingur fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+        const realId = person.id;
+        data.people = data.people.filter(p => p.id !== realId);
+        data.relations = (data.relations || []).filter(r => r.person_id !== realId && r.related_id !== realId);
+        data.sources = (data.sources || []).filter(s => s.person_id !== realId);
+
+        const edits = loadLocalEdits();
+        if (edits.created_people[realId]) {
+          delete edits.created_people[realId];
+        } else {
+          delete edits.updated_people[realId];
+          if (!edits.deleted_people.includes(realId)) edits.deleted_people.push(realId);
+        }
+        edits.added_relations = edits.added_relations.filter(r => r.person_id !== realId && r.related_id !== realId);
+        saveLocalEdits(edits);
+
+        return new Response(JSON.stringify({ status: 'success', message: `${person.name} fjarlægð(ur).`, deleted_id: realId, tree_id: person.tree_id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/add_relation')) {
+        const body = parseJsonBody();
+        const personId = String(body.person_id || body.id || u.searchParams.get('id') || '').replace(/@/g, '').trim();
+        const relType = String(body.relation_type || body.type || u.searchParams.get('type') || 'spouse').trim().toLowerCase();
+        const person = data.people.find(p => p.id === personId || p.id === `@${personId}@`);
+        if (!person) {
+          return new Response(JSON.stringify({ error: 'Einstaklingur fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+        const treeId = String(body.tree_id || u.searchParams.get('tree') || person.tree_id || 'sigurjon').trim();
+        let relId = String(body.related_id || u.searchParams.get('related_id') || '').replace(/@/g, '').trim();
+        let relName = String(body.name || u.searchParams.get('name') || '').trim();
+        let createdNew = false;
+
+        const edits = loadLocalEdits();
+        if (relId) {
+          if (relId === person.id) {
+            return new Response(JSON.stringify({ error: 'Ekki er hægt að tengja einstakling við sjálfan sig.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+          }
+          const existingRel = data.people.find(p => p.id === relId || p.id === `@${relId}@`);
+          if (!existingRel) {
+            return new Response(JSON.stringify({ error: 'Ættingi fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+          }
+          relId = existingRel.id;
+          relName = existingRel.name;
+        } else {
+          if (!relName) {
+            return new Response(JSON.stringify({ error: 'Vantar nafn ættingja.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+          }
+          const { full, g, s } = splitFullName(relName, body.given_names || '', body.surname || '');
+          const defaultSex = relType === 'father' ? 'M' : (relType === 'mother' ? 'F' : '');
+          const birth_date = String(body.birth_date || '').trim();
+          const birth_year = extractYearFromDate(birth_date, body.birth_year || '');
+          const death_date = String(body.death_date || '').trim();
+          const death_year = extractYearFromDate(death_date, body.death_year || '');
+          relId = `I_ADD_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+          const newPerson = {
+            id: relId,
+            tree_id: treeId,
+            name: full,
+            given_names: g,
+            surname: s,
+            sex: String(body.sex || defaultSex).trim().toUpperCase(),
+            birth_date,
+            birth_year,
+            birth_place: String(body.birth_place || '').trim(),
+            death_date,
+            death_year,
+            death_place: String(body.death_place || '').trim(),
+            avatar_url: null,
+            avatar_verified: 0,
+            notes: String(body.notes || ''),
+            updated_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+          };
+          data.people.push(newPerson);
+          edits.created_people[relId] = newPerson;
+          relName = full;
+          createdNew = true;
+        }
+
+        // Replace existing single-slot father/mother link if present
+        data.relations = data.relations || [];
+        if (relType === 'father' || relType === 'mother') {
+          const oldRels = data.relations.filter(r => r.tree_id === treeId && r.person_id === person.id && r.relation_type === relType && r.related_id !== relId);
+          for (const or of oldRels) {
+            data.relations = data.relations.filter(r =>
+              !(r.person_id === person.id && r.related_id === or.related_id && r.relation_type === relType) &&
+              !(r.person_id === or.related_id && r.related_id === person.id && r.relation_type === 'child')
+            );
+            edits.removed_relations.push({ person_id: person.id, related_id: or.related_id, relation_type: relType });
+            edits.removed_relations.push({ person_id: or.related_id, related_id: person.id, relation_type: 'child' });
+          }
+        }
+
+        let invType = 'sibling';
+        if (relType === 'father' || relType === 'mother') invType = 'child';
+        else if (relType === 'child') invType = (person.sex || '').toUpperCase() === 'F' ? 'mother' : 'father';
+        else if (relType === 'spouse') invType = 'spouse';
+
+        const pairs = [
+          { tree_id: treeId, person_id: person.id, related_id: relId, relation_type: relType },
+          { tree_id: treeId, person_id: relId, related_id: person.id, relation_type: invType }
+        ];
+        for (const pr of pairs) {
+          if (!data.relations.some(r => r.tree_id === pr.tree_id && r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type)) {
+            data.relations.push(pr);
+          }
+          edits.removed_relations = edits.removed_relations.filter(r => !(r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type));
+          if (!edits.added_relations.some(r => r.tree_id === pr.tree_id && r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type)) {
+            edits.added_relations.push(pr);
+          }
+        }
+        saveLocalEdits(edits);
+
+        const details = getDetailsForPerson(person.id);
+        return new Response(JSON.stringify({ status: 'success', message: `Tengsl við ${relName} vistuð (í vafra)!`, related_id: relId, created_new: createdNew, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/remove_relation')) {
+        const body = parseJsonBody();
+        const personId = String(body.person_id || u.searchParams.get('person_id') || '').replace(/@/g, '').trim();
+        const relatedId = String(body.related_id || u.searchParams.get('related_id') || '').replace(/@/g, '').trim();
+        const relType = String(body.relation_type || u.searchParams.get('relation_type') || '').trim().toLowerCase();
+
+        const toRemove = [];
+        if (relType === 'father' || relType === 'mother') {
+          toRemove.push({ person_id: personId, related_id: relatedId, relation_type: relType });
+          toRemove.push({ person_id: relatedId, related_id: personId, relation_type: 'child' });
+        } else if (relType === 'child') {
+          toRemove.push({ person_id: personId, related_id: relatedId, relation_type: 'child' });
+          toRemove.push({ person_id: relatedId, related_id: personId, relation_type: 'father' });
+          toRemove.push({ person_id: relatedId, related_id: personId, relation_type: 'mother' });
+        } else if (relType === 'spouse' || relType === 'sibling') {
+          toRemove.push({ person_id: personId, related_id: relatedId, relation_type: relType });
+          toRemove.push({ person_id: relatedId, related_id: personId, relation_type: relType });
+        }
+
+        const edits = loadLocalEdits();
+        for (const rem of toRemove) {
+          data.relations = (data.relations || []).filter(r =>
+            !(r.person_id === rem.person_id && r.related_id === rem.related_id && r.relation_type === rem.relation_type)
+          );
+          edits.added_relations = edits.added_relations.filter(r =>
+            !(r.person_id === rem.person_id && r.related_id === rem.related_id && r.relation_type === rem.relation_type)
+          );
+          edits.removed_relations.push(rem);
+        }
+        saveLocalEdits(edits);
+
+        const details = getDetailsForPerson(personId);
+        return new Response(JSON.stringify({ status: 'success', message: 'Tengsl fjarlægð.', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/add_source')) {
+        const body = parseJsonBody();
+        const personId = String(body.person_id || '').replace(/@/g, '').trim();
+        const title = String(body.title || '').trim();
+        const snippet = String(body.snippet || '').trim();
+        const link = String(body.link || '').trim() || null;
+        if (!personId || !title) {
+          return new Response(JSON.stringify({ error: 'Vantar person_id og titil heimildar.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        const newSrc = {
+          id: Date.now(),
+          person_id: personId,
+          title,
+          snippet,
+          link,
+          created_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+        };
+        data.sources = data.sources || [];
+        data.sources.unshift(newSrc);
+
+        const edits = loadLocalEdits();
+        edits.added_sources.push(newSrc);
+        saveLocalEdits(edits);
+
+        const details = getDetailsForPerson(personId);
+        return new Response(JSON.stringify({ status: 'success', message: 'Heimild bætt við!', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/update_source')) {
+        const body = parseJsonBody();
+        const sourceId = body.source_id;
+        const personId = String(body.person_id || '').replace(/@/g, '').trim();
+        const title = String(body.title || '').trim();
+        const snippet = String(body.snippet || '').trim();
+        const link = String(body.link || '').trim() || null;
+        const src = (data.sources || []).find(s => String(s.id) === String(sourceId));
+        if (src && title) {
+          src.title = title;
+          src.snippet = snippet;
+          src.link = link;
+          const edits = loadLocalEdits();
+          const addedMatch = edits.added_sources.find(s => String(s.id) === String(sourceId));
+          if (addedMatch) {
+            Object.assign(addedMatch, { title, snippet, link });
+          } else {
+            edits.updated_sources[String(sourceId)] = { title, snippet, link };
+          }
+          saveLocalEdits(edits);
+        }
+        const details = getDetailsForPerson(personId);
+        return new Response(JSON.stringify({ status: 'success', message: 'Heimild uppfærð!', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/confirm_suggestion')) {
@@ -305,6 +771,10 @@ window.fetch = async function(resource, init) {
         const sourceId = parseInt(u.searchParams.get('source_id'));
         const personId = (u.searchParams.get('person_id') || '').replace(/@/g, '');
         data.sources = (data.sources || []).filter(s => s.id !== sourceId);
+        const edits = loadLocalEdits();
+        edits.added_sources = edits.added_sources.filter(s => s.id !== sourceId);
+        if (!edits.deleted_sources.includes(sourceId)) edits.deleted_sources.push(sourceId);
+        saveLocalEdits(edits);
         const details = getDetailsForPerson(personId);
         return new Response(JSON.stringify({ status: 'ok', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }

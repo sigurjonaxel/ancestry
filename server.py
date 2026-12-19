@@ -123,6 +123,18 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_create_tree_snapshot(query)
         elif path == '/api/rollback_person':
             self.handle_rollback_person(query)
+        elif path == '/api/update_person':
+            self.handle_update_person(query)
+        elif path == '/api/create_person':
+            self.handle_create_person(query)
+        elif path == '/api/delete_person':
+            self.handle_delete_person(query)
+        elif path == '/api/remove_relation':
+            self.handle_remove_relation(query)
+        elif path == '/api/add_source':
+            self.handle_add_source(query)
+        elif path == '/api/update_source':
+            self.handle_update_source(query)
         else:
             self.send_error_response(404, "Endpoint not found.")
 
@@ -182,7 +194,7 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             try:
                 from google import genai
                 client = genai.Client(api_key=api_key)
-                for model_candidate in ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-2.5-flash']:
+                for model_candidate in ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']:
                     try:
                         resp = client.models.generate_content(model=model_candidate, contents=prompt)
                         if resp and resp.text:
@@ -513,33 +525,414 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
         details = get_person_details(person_id)
         self.send_json({"status": "success", "message": "Mynd vistuð!", "details": details})
 
-    def handle_add_relation(self, query_str):
-        params = urllib.parse.parse_qs(query_str)
-        person_id = params.get('id', [''])[0].replace('@', '')
-        tree_id = params.get('tree', ['loa'])[0]
-        rel_name = params.get('name', [''])[0]
-        rel_type = params.get('type', ['spouse'])[0]
+    def read_json_body(self):
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            return json.loads(raw.decode('utf-8'))
+        except Exception:
+            return {}
 
-        if not rel_name:
-            self.send_error_response(400, "Missing relation name.")
+    @staticmethod
+    def _extract_year(date_str, explicit_year=''):
+        y = str(explicit_year or '').strip()
+        if y:
+            return y
+        m = re.search(r'\b(\d{4})\b', str(date_str or ''))
+        return m.group(1) if m else ''
+
+    @staticmethod
+    def _split_name(full_name, given_names='', surname=''):
+        full = str(full_name or '').strip()
+        g = str(given_names or '').strip()
+        s = str(surname or '').strip()
+        if full and not g and not s:
+            parts = full.split()
+            if len(parts) > 1:
+                g = ' '.join(parts[:-1])
+                s = parts[-1]
+            else:
+                g = full
+        elif not full:
+            full = ' '.join([x for x in (g, s) if x]).strip()
+        return full, g, s
+
+    @staticmethod
+    def _record_person_history(conn, person_row, change_type, summary):
+        if not person_row:
+            return
+        try:
+            cursor = conn.cursor()
+            p_dict = dict(person_row)
+            pid = p_dict['id']
+            tid = p_dict.get('tree_id') or 'sigurjon'
+            cursor.execute("SELECT MAX(version_num) as v FROM person_history WHERE person_id = ?", (pid,))
+            row = cursor.fetchone()
+            next_v = ((row['v'] if row and row['v'] else 0) + 1)
+            snap = json.dumps({
+                "name": p_dict.get("name"),
+                "given_names": p_dict.get("given_names"),
+                "surname": p_dict.get("surname"),
+                "sex": p_dict.get("sex"),
+                "birth_date": p_dict.get("birth_date"),
+                "birth_year": p_dict.get("birth_year"),
+                "birth_place": p_dict.get("birth_place"),
+                "death_date": p_dict.get("death_date"),
+                "death_year": p_dict.get("death_year"),
+                "death_place": p_dict.get("death_place"),
+                "descendant_count": p_dict.get("descendant_count"),
+                "notes": p_dict.get("notes")
+            }, ensure_ascii=False)
+            cursor.execute("""
+                INSERT INTO person_history (person_id, tree_id, version_num, change_type, change_summary, snapshot_data)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (pid, tid, next_v, change_type, summary, snap))
+        except Exception as e:
+            print(f"History snapshot warning: {e}", file=sys.stderr)
+
+    def handle_update_person(self, query_str):
+        body = self.read_json_body()
+        params = urllib.parse.parse_qs(query_str)
+        person_id = str(body.get('id') or params.get('id', [''])[0]).replace('@', '').strip()
+        if not person_id:
+            self.send_error_response(400, "Vantar auðkenni persónu (id).")
             return
 
         with get_db() as conn:
             cursor = conn.cursor()
-            rel_id = f"I_ADD_{int(os.urandom(2).hex(), 16)}"
+            cursor.execute("SELECT * FROM people WHERE id = ? OR id = ?", (person_id, f"@{person_id}@"))
+            existing = cursor.fetchone()
+            if not existing:
+                self.send_error_response(404, "Einstaklingur fannst ekki.")
+                return
+
+            real_id = existing['id']
+            self._record_person_history(conn, existing, 'MANUAL_EDIT', 'Handvirk breyting í viðmóti')
+
+            name_in = body.get('name', existing['name'])
+            given_in = body.get('given_names', existing['given_names'] or '')
+            surname_in = body.get('surname', existing['surname'] or '')
+            full_name, given_names, surname = self._split_name(name_in, given_in, surname_in)
+            if not full_name:
+                self.send_error_response(400, "Nafn má ekki vera autt.")
+                return
+
+            sex = str(body.get('sex', existing['sex'] or '') or '').strip().upper()
+            if sex not in ('M', 'F', 'U', ''):
+                sex = existing['sex'] or ''
+
+            birth_date = str(body.get('birth_date', existing['birth_date'] or '') or '').strip()
+            if 'birth_year' in body:
+                birth_year = self._extract_year(birth_date, body.get('birth_year'))
+            elif birth_date != (existing['birth_date'] or '').strip():
+                birth_year = self._extract_year(birth_date, '') or (existing['birth_year'] or '')
+            else:
+                birth_year = existing['birth_year'] or ''
+            birth_place = str(body.get('birth_place', existing['birth_place'] or '') or '').strip()
+
+            death_date = str(body.get('death_date', existing['death_date'] or '') or '').strip()
+            if 'death_year' in body:
+                death_year = self._extract_year(death_date, body.get('death_year'))
+            elif death_date != (existing['death_date'] or '').strip():
+                death_year = self._extract_year(death_date, '') or (existing['death_year'] or '')
+            else:
+                death_year = existing['death_year'] or ''
+            death_place = str(body.get('death_place', existing['death_place'] or '') or '').strip()
+
+            descendant_count = str(body.get('descendant_count', existing['descendant_count'] if 'descendant_count' in existing.keys() else '') or '').strip()
+            notes = body.get('notes', existing['notes'] or '')
+            if notes is None:
+                notes = ''
+
             cursor.execute("""
-                INSERT INTO people (id, tree_id, name, sex)
-                VALUES (?, ?, ?, ?)
-            """, (rel_id, tree_id, rel_name, 'M'))
-            
+                UPDATE people
+                SET name = ?, given_names = ?, surname = ?, sex = ?,
+                    birth_date = ?, birth_year = ?, birth_place = ?,
+                    death_date = ?, death_year = ?, death_place = ?,
+                    descendant_count = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                full_name, given_names, surname, sex,
+                birth_date, birth_year, birth_place,
+                death_date, death_year, death_place,
+                descendant_count or None, notes, real_id
+            ))
+            conn.commit()
+
+        details = get_person_details(real_id)
+        self.send_json({"status": "success", "message": f"Upplýsingar um {full_name} vistaðar!", "details": details})
+
+    def handle_create_person(self, query_str):
+        body = self.read_json_body()
+        params = urllib.parse.parse_qs(query_str)
+        tree_id = str(body.get('tree_id') or params.get('tree', ['sigurjon'])[0]).strip() or 'sigurjon'
+        full_name, given_names, surname = self._split_name(
+            body.get('name', ''), body.get('given_names', ''), body.get('surname', '')
+        )
+        if not full_name:
+            self.send_error_response(400, "Nafn er nauðsynlegt.")
+            return
+
+        sex = str(body.get('sex', '') or '').strip().upper()
+        if sex not in ('M', 'F', 'U', ''):
+            sex = ''
+
+        birth_date = str(body.get('birth_date', '') or '').strip()
+        birth_year = self._extract_year(birth_date, body.get('birth_year', ''))
+        birth_place = str(body.get('birth_place', '') or '').strip()
+
+        death_date = str(body.get('death_date', '') or '').strip()
+        death_year = self._extract_year(death_date, body.get('death_year', ''))
+        death_place = str(body.get('death_place', '') or '').strip()
+        descendant_count = str(body.get('descendant_count', '') or '').strip() or None
+        notes = str(body.get('notes', '') or '')
+
+        new_id = f"I_ADD_{int(time.time())}_{os.urandom(3).hex()}"
+        with get_db() as conn:
+            cursor = conn.cursor()
             cursor.execute("""
-                INSERT INTO relations (tree_id, person_id, related_id, relation_type)
+                INSERT INTO people (
+                    id, tree_id, name, given_names, surname, sex,
+                    birth_date, birth_year, birth_place,
+                    death_date, death_year, death_place,
+                    descendant_count, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                new_id, tree_id, full_name, given_names, surname, sex,
+                birth_date, birth_year, birth_place,
+                death_date, death_year, death_place,
+                descendant_count, notes
+            ))
+            conn.commit()
+
+        details = get_person_details(new_id)
+        self.send_json({
+            "status": "success",
+            "message": f"{full_name} bætt við í ættartréð!",
+            "person_id": new_id,
+            "details": details
+        })
+
+    def handle_delete_person(self, query_str):
+        body = self.read_json_body()
+        params = urllib.parse.parse_qs(query_str)
+        person_id = str(body.get('id') or params.get('id', [''])[0]).replace('@', '').strip()
+        if not person_id:
+            self.send_error_response(400, "Vantar auðkenni persónu (id).")
+            return
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, name, tree_id FROM people WHERE id = ? OR id = ?", (person_id, f"@{person_id}@"))
+            row = cursor.fetchone()
+            if not row:
+                self.send_error_response(404, "Einstaklingur fannst ekki.")
+                return
+            real_id = row['id']
+            name = row['name']
+            tree_id = row['tree_id']
+            cursor.execute("DELETE FROM relations WHERE person_id = ? OR related_id = ?", (real_id, real_id))
+            cursor.execute("DELETE FROM sources WHERE person_id = ?", (real_id,))
+            cursor.execute("DELETE FROM ai_suggestions WHERE person_id = ?", (real_id,))
+            cursor.execute("DELETE FROM people WHERE id = ?", (real_id,))
+            conn.commit()
+
+        self.send_json({"status": "success", "message": f"{name} fjarlægð(ur) úr trénu.", "deleted_id": real_id, "tree_id": tree_id})
+
+    def handle_add_relation(self, query_str):
+        body = self.read_json_body()
+        params = urllib.parse.parse_qs(query_str)
+        person_id = str(body.get('person_id') or body.get('id') or params.get('id', [''])[0]).replace('@', '').strip()
+        tree_id = str(body.get('tree_id') or params.get('tree', [''])[0]).strip()
+        rel_type = str(body.get('relation_type') or body.get('type') or params.get('type', ['spouse'])[0]).strip().lower()
+        related_id = str(body.get('related_id') or params.get('related_id', [''])[0]).replace('@', '').strip()
+        rel_name = str(body.get('name') or params.get('name', [''])[0]).strip()
+
+        if rel_type not in ('father', 'mother', 'spouse', 'child', 'sibling'):
+            self.send_error_response(400, f"Ógild tegund tengsla: {rel_type}")
+            return
+        if not person_id:
+            self.send_error_response(400, "Vantar auðkenni einstaklings.")
+            return
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM people WHERE id = ? OR id = ?", (person_id, f"@{person_id}@"))
+            person = cursor.fetchone()
+            if not person:
+                self.send_error_response(404, "Einstaklingur fannst ekki.")
+                return
+            real_person_id = person['id']
+            if not tree_id:
+                tree_id = person['tree_id'] or 'sigurjon'
+
+            created_new = False
+            if related_id:
+                if related_id == real_person_id:
+                    self.send_error_response(400, "Ekki er hægt að tengja einstakling við sjálfan sig.")
+                    return
+                cursor.execute("SELECT * FROM people WHERE id = ? OR id = ?", (related_id, f"@{related_id}@"))
+                rel_person = cursor.fetchone()
+                if not rel_person:
+                    self.send_error_response(404, "Ættingi fannst ekki í gagnagrunni.")
+                    return
+                real_rel_id = rel_person['id']
+                rel_name = rel_person['name']
+            else:
+                if not rel_name:
+                    self.send_error_response(400, "Vantar nafn á nýjum ættingja eða auðkenni núverandi einstaklings.")
+                    return
+                full_name, given_names, surname = self._split_name(
+                    rel_name, body.get('given_names', ''), body.get('surname', '')
+                )
+                default_sex = 'M' if rel_type == 'father' else ('F' if rel_type == 'mother' else '')
+                sex = str(body.get('sex') or default_sex).strip().upper()
+                if sex not in ('M', 'F', 'U', ''):
+                    sex = default_sex
+                birth_date = str(body.get('birth_date', '') or '').strip()
+                birth_year = self._extract_year(birth_date, body.get('birth_year', ''))
+                birth_place = str(body.get('birth_place', '') or '').strip()
+                death_date = str(body.get('death_date', '') or '').strip()
+                death_year = self._extract_year(death_date, body.get('death_year', ''))
+                death_place = str(body.get('death_place', '') or '').strip()
+                notes = str(body.get('notes', '') or '')
+
+                real_rel_id = f"I_ADD_{int(time.time())}_{os.urandom(3).hex()}"
+                cursor.execute("""
+                    INSERT INTO people (
+                        id, tree_id, name, given_names, surname, sex,
+                        birth_date, birth_year, birth_place,
+                        death_date, death_year, death_place, notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    real_rel_id, tree_id, full_name, given_names, surname, sex,
+                    birth_date, birth_year, birth_place,
+                    death_date, death_year, death_place, notes
+                ))
+                rel_name = full_name
+                created_new = True
+
+            # For single-slot parent links (father/mother), remove previous link in that slot first
+            if rel_type in ('father', 'mother'):
+                cursor.execute(
+                    "SELECT related_id FROM relations WHERE tree_id = ? AND person_id = ? AND relation_type = ?",
+                    (tree_id, real_person_id, rel_type)
+                )
+                for old_row in cursor.fetchall():
+                    old_pid = old_row['related_id']
+                    if old_pid != real_rel_id:
+                        cursor.execute(
+                            "DELETE FROM relations WHERE tree_id = ? AND person_id = ? AND related_id = ? AND relation_type = ?",
+                            (tree_id, real_person_id, old_pid, rel_type)
+                        )
+                        cursor.execute(
+                            "DELETE FROM relations WHERE tree_id = ? AND person_id = ? AND related_id = ? AND relation_type = 'child'",
+                            (tree_id, old_pid, real_person_id)
+                        )
+
+            # Determine reciprocal relation type
+            if rel_type in ('father', 'mother'):
+                inverse_type = 'child'
+            elif rel_type == 'child':
+                p_sex = (person['sex'] or '').upper()
+                inverse_type = 'mother' if p_sex == 'F' else 'father'
+            elif rel_type == 'spouse':
+                inverse_type = 'spouse'
+            else:
+                inverse_type = 'sibling'
+
+            cursor.execute("""
+                INSERT OR IGNORE INTO relations (tree_id, person_id, related_id, relation_type)
                 VALUES (?, ?, ?, ?)
-            """, (tree_id, person_id, rel_id, rel_type))
+            """, (tree_id, real_person_id, real_rel_id, rel_type))
+            cursor.execute("""
+                INSERT OR IGNORE INTO relations (tree_id, person_id, related_id, relation_type)
+                VALUES (?, ?, ?, ?)
+            """, (tree_id, real_rel_id, real_person_id, inverse_type))
+            conn.commit()
+
+        details = get_person_details(real_person_id)
+        self.send_json({
+            "status": "success",
+            "message": f"Tengsl við {rel_name} vistuð!",
+            "related_id": real_rel_id,
+            "created_new": created_new,
+            "details": details
+        })
+
+    def handle_remove_relation(self, query_str):
+        body = self.read_json_body()
+        params = urllib.parse.parse_qs(query_str)
+        person_id = str(body.get('person_id') or params.get('person_id', [''])[0]).replace('@', '').strip()
+        related_id = str(body.get('related_id') or params.get('related_id', [''])[0]).replace('@', '').strip()
+        rel_type = str(body.get('relation_type') or params.get('relation_type', [''])[0]).strip().lower()
+
+        if not person_id or not related_id:
+            self.send_error_response(400, "Vantar person_id og related_id.")
+            return
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if rel_type in ('father', 'mother'):
+                cursor.execute("DELETE FROM relations WHERE person_id = ? AND related_id = ? AND relation_type = ?", (person_id, related_id, rel_type))
+                cursor.execute("DELETE FROM relations WHERE person_id = ? AND related_id = ? AND relation_type = 'child'", (related_id, person_id))
+            elif rel_type == 'child':
+                cursor.execute("DELETE FROM relations WHERE person_id = ? AND related_id = ? AND relation_type = 'child'", (person_id, related_id))
+                cursor.execute("DELETE FROM relations WHERE person_id = ? AND related_id = ? AND relation_type IN ('father', 'mother')", (related_id, person_id))
+            elif rel_type in ('spouse', 'sibling'):
+                cursor.execute("DELETE FROM relations WHERE person_id = ? AND related_id = ? AND relation_type = ?", (person_id, related_id, rel_type))
+                cursor.execute("DELETE FROM relations WHERE person_id = ? AND related_id = ? AND relation_type = ?", (related_id, person_id, rel_type))
+            else:
+                cursor.execute("DELETE FROM relations WHERE (person_id = ? AND related_id = ?) OR (person_id = ? AND related_id = ?)", (person_id, related_id, related_id, person_id))
             conn.commit()
 
         details = get_person_details(person_id)
-        self.send_json({"status": "success", "message": f"Tengsl við {rel_name} vistuð!", "details": details})
+        self.send_json({"status": "success", "message": "Tengsl fjarlægð.", "details": details})
+
+    def handle_add_source(self, query_str):
+        body = self.read_json_body()
+        person_id = str(body.get('person_id', '')).replace('@', '').strip()
+        title = str(body.get('title', '')).strip()
+        snippet = str(body.get('snippet', '')).strip()
+        link = str(body.get('link', '')).strip()
+        if not person_id or not title:
+            self.send_error_response(400, "Vantar person_id og titil heimildar.")
+            return
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO sources (person_id, title, snippet, link)
+                VALUES (?, ?, ?, ?)
+            """, (person_id, title, snippet, link or None))
+            conn.commit()
+
+        details = get_person_details(person_id)
+        self.send_json({"status": "success", "message": "Heimild bætt við!", "details": details})
+
+    def handle_update_source(self, query_str):
+        body = self.read_json_body()
+        source_id = body.get('source_id')
+        person_id = str(body.get('person_id', '')).replace('@', '').strip()
+        title = str(body.get('title', '')).strip()
+        snippet = str(body.get('snippet', '')).strip()
+        link = str(body.get('link', '')).strip()
+        if not source_id or not title:
+            self.send_error_response(400, "Vantar source_id og titil heimildar.")
+            return
+
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE sources SET title = ?, snippet = ?, link = ?
+                WHERE id = ?
+            """, (title, snippet, link or None, source_id))
+            conn.commit()
+
+        details = get_person_details(person_id) if person_id else None
+        self.send_json({"status": "success", "message": "Heimild uppfærð!", "details": details})
 
     def handle_upload_gedcom(self, query_str):
         form = cgi.FieldStorage(
