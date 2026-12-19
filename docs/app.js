@@ -3818,15 +3818,39 @@ async function loadRelCalcGraph(scope) {
     for (const [sec, canon] of Object.entries(CROSS_TREE_BRIDGES)) {
       aliasMap.set(sec, canon);
     }
-    // Also bridge any identical numeric I_IB_<tree>_<digits> across trees
+    // Bridge identical numeric I_IB_<tree>_<digits> across trees AND identical historical ancestors
+    // (same normalized name + same birth_year + compatible non-empty death_year across sigurjon & loa)
     const seenIbNum = new Map();
+    const seenHistKey = new Map();
+    const normBridge = (s) => (typeof normalizeSearchFold === 'function' ? normalizeSearchFold(s) : String(s || '').toLowerCase().trim())
+      .replace(/[„“"'`]/g, '')
+      .replace(/\b(riki|hreppstjori|yngri|eldri|prestur|bondi)\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     for (const p of (data.people || [])) {
+      if (aliasMap.has(p.id)) continue;
       const num = getIbIndIdForPerson(p.id);
-      if (!num || aliasMap.has(p.id)) continue;
-      if (seenIbNum.has(num)) {
-        aliasMap.set(p.id, seenIbNum.get(num));
-      } else {
+      if (num) {
+        if (seenIbNum.has(num)) {
+          aliasMap.set(p.id, seenIbNum.get(num));
+          continue;
+        }
         seenIbNum.set(num, p.id);
+      }
+      const by = String(p.birth_year || '').trim();
+      const dy = String(p.death_year || '').trim();
+      const bn = normBridge(p.name);
+      if (bn && by && Number(by) <= 1900) {
+        const hk = `${bn}|${by}|${dy}`;
+        if (seenHistKey.has(hk)) {
+          const prev = seenHistKey.get(hk);
+          if (prev.tree_id !== p.tree_id) {
+            aliasMap.set(p.id, prev.id);
+            continue;
+          }
+        } else {
+          seenHistKey.set(hk, { id: p.id, tree_id: p.tree_id });
+        }
       }
     }
   }
@@ -4280,7 +4304,7 @@ function computeAndRenderRelationship() {
   if (minimalLCAs.length > 0) {
     const primary = minimalLCAs[0];
     const headline = describeIcelandicBloodKinship(primary.dA, primary.dB, pA, pB, minimalLCAs.length);
-    const lcaHtml = minimalLCAs.slice(0, 4).map((lca, idx) => {
+    const lcaHtml = minimalLCAs.slice(0, 6).map((lca, idx) => {
       const anc = peopleMap.get(lca.id);
       const colA = lca.pathA.slice().reverse().map((pid, i) => renderRelCalcNodePill(pid, i === 0 || pid === idA)).join('<span class="rel-arrow">↓</span>');
       const colB = lca.pathB.slice().reverse().map((pid, i) => renderRelCalcNodePill(pid, i === 0 || pid === idB)).join('<span class="rel-arrow">↓</span>');
