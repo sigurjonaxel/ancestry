@@ -78,6 +78,9 @@
         </button>
         <span class="brand-logo">Saga</span>
         <span class="brand-tagline">Ættfræðiaðstoð</span>
+        <button type="button" id="header-cloud-sync-btn" onclick="syncCloudNow()" title="Smelltu til að samstilla breytingar við skýið núna" style="display: inline-flex; align-items: center; gap: 4px; margin-left: 0.35rem; padding: 0.22rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; cursor: pointer; border: 1px solid rgba(184,134,11,0.45); background: rgba(184,134,11,0.14); color: var(--accent-gold); white-space: nowrap;">
+          <span id="header-cloud-sync-text">☁️ Tengist...</span>
+        </button>
       </div>
       <div class="header-actions">
           <button class="btn btn-secondary" id="btn-open-feedback" title="Senda ábendingu eða skjáskot af símanum" onclick="openFeedbackModal()" style="background: rgba(184,134,11,0.15); border-color: var(--accent-gold); color: var(--accent-gold); font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.65rem; display: inline-flex; align-items: center; gap: 5px;">
@@ -585,9 +588,9 @@
   </div>
 
   <!-- App Logic script -->
-  <script type="module" src="cloud_sync.js?v=20261219d"></script>
-  <script src="static_client.js?v=20261219d"></script>
-  <script src="app.js?v=20261219d"></script>
+  <script type="module" src="cloud_sync.js?v=20261219e"></script>
+  <script src="static_client.js?v=20261219e"></script>
+  <script src="app.js?v=20261219e"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">

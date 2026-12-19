@@ -2284,29 +2284,55 @@ if (document.readyState === 'loading') {
 
 window.updateCloudSyncIndicator = function(status) {
   const pill = document.getElementById('cloud-sync-pill');
-  if (!pill) return;
+  const hdrBtn = document.getElementById('header-cloud-sync-btn');
+  const hdrTxt = document.getElementById('header-cloud-sync-text');
+
+  const applyStyle = (el, textEl, label, bg, border, color, title) => {
+    if (!el) return;
+    if (textEl) textEl.textContent = label;
+    else el.textContent = label;
+    el.style.display = 'inline-flex';
+    el.style.background = bg;
+    el.style.borderColor = border;
+    el.style.color = color;
+    if (title) el.title = title;
+  };
+
   if (status === 'connected') {
-    pill.textContent = '☁️ Skýjatengt';
-    pill.style.display = 'inline-flex';
-    pill.style.background = 'rgba(56,161,105,0.18)';
-    pill.style.borderColor = 'rgba(56,161,105,0.45)';
-    pill.style.color = '#9ae6b4';
-    pill.title = 'Allar breytingar vistast sjálfkrafa í skýið (dulkóðað)';
+    applyStyle(pill, null, '☁️ Skýjatengt', 'rgba(56,161,105,0.18)', 'rgba(56,161,105,0.45)', '#9ae6b4', 'Allar breytingar vistast sjálfkrafa í skýið (dulkóðað)');
+    applyStyle(hdrBtn, hdrTxt, '☁️ Ský', 'rgba(56,161,105,0.2)', 'rgba(56,161,105,0.55)', '#9ae6b4', 'Skýjatengt — smelltu til að samstilla breytingar frá öðrum tækjum núna');
   } else if (status === 'connecting') {
-    pill.textContent = '☁️ Tengist...';
-    pill.style.display = 'inline-flex';
-    pill.style.background = 'rgba(184,134,11,0.16)';
-    pill.style.borderColor = 'rgba(184,134,11,0.4)';
-    pill.style.color = 'var(--accent-gold)';
+    applyStyle(pill, null, '☁️ Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.4)', 'var(--accent-gold)');
+    applyStyle(hdrBtn, hdrTxt, '☁️ Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.45)', 'var(--accent-gold)');
   } else if (status === 'offline') {
-    pill.textContent = '☁️ Ótengt';
-    pill.style.display = 'inline-flex';
-    pill.style.background = 'rgba(229,62,62,0.14)';
-    pill.style.borderColor = 'rgba(229,62,62,0.45)';
-    pill.style.color = '#feb2b2';
-    pill.title = 'Skýjatenging óvirk — breytingar vistast í vafra';
+    applyStyle(pill, null, '☁️ Ótengt', 'rgba(229,62,62,0.14)', 'rgba(229,62,62,0.45)', '#feb2b2', 'Skýjatenging óvirk — breytingar vistast í vafra');
+    applyStyle(hdrBtn, hdrTxt, '☁️ Ótengt', 'rgba(229,62,62,0.16)', 'rgba(229,62,62,0.5)', '#feb2b2', 'Smelltu til að reyna aftur tengingu við skýið');
   }
 };
+
+window.syncCloudNow = async function() {
+  if (typeof window.syncSagaFromCloudNow !== 'function') {
+    showToast('Skýjasamstilling er aðeins virk í vefútgáfu (GitHub Pages).');
+    return;
+  }
+  const hdrTxt = document.getElementById('header-cloud-sync-text');
+  if (hdrTxt) hdrTxt.textContent = '☁️ Samstilli...';
+  const res = await window.syncSagaFromCloudNow();
+  if (res && res.ok) {
+    await refreshPeopleListFromApi();
+    if (state.selectedPersonId) {
+      await selectPerson(state.selectedPersonId);
+    }
+    showToast(`☁️ Samstillt við skýið! (${res.opsCount} breytingar, ${res.avatarsCount} myndir)`);
+  } else {
+    showToast('☁️ Gat ekki samstillt: ' + ((res && res.error) || 'Óþekkt villa'));
+  }
+};
+
+// Apply initial status if cloud_sync finished before app.js ran
+if (window.SAGA_CLOUD_STATUS) {
+  window.updateCloudSyncIndicator(window.SAGA_CLOUD_STATUS);
+}
 
 window.updateLocalEditsBadge = function() {
   const btn = document.getElementById('btn-export-local-edits');

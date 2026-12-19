@@ -214,6 +214,32 @@ async function syncAvatarToCloud(personId, dataUrl) {
   }
   return false;
 }
+
+window.syncSagaFromCloudNow = async function() {
+  const saved = localStorage.getItem('saga_auth_pass') || sessionStorage.getItem('saga_auth_pass');
+  if (!saved || !STATIC_DATA) {
+    return { ok: false, error: 'Opnaðu ættartréð fyrst.' };
+  }
+  try {
+    const cloud = await getCloudSync();
+    if (!cloud || typeof cloud.initCloudSync !== 'function') {
+      return { ok: false, error: 'Skýjatenging ekki tiltæk.' };
+    }
+    const cloudState = await cloud.initCloudSync(saved);
+    if (cloudState && cloudState.error) {
+      return { ok: false, error: String(cloudState.error.message || cloudState.error) };
+    }
+    applyCloudState(STATIC_DATA, cloudState);
+    applyLocalOverrides(STATIC_DATA);
+    return {
+      ok: true,
+      opsCount: (cloudState.ops || []).length,
+      avatarsCount: Object.keys(cloudState.avatars || {}).length
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+};
 let encryptedBufferPromise = null;
 let resolveStaticData = null;
 let staticDataPromise = new Promise((resolve) => {
