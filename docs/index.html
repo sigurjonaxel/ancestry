@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219l">
+  <link rel="stylesheet" href="index.css?v=20261219o">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -349,7 +349,7 @@
 
           <!-- Column 2: Interactive Family Tree (Dedicated, Collapsible & Full-View) -->
           <div class="card tree-workspace-card" id="interactive-tree-card">
-            <div class="tree-toolbar" id="tree-toolbar">
+            <div class="tree-toolbar" id="tree-toolbar" onclick="if (document.getElementById('interactive-tree-card')?.classList.contains('tree-collapsed') && !event.target.closest('button')) toggleCollapseTree();">
               <div class="tree-toolbar-left">
                 <i data-lucide="network" style="width: 16px; height: 16px; color: var(--accent-gold); flex-shrink: 0;"></i>
                 <span class="tree-toolbar-title" id="tree-nav-title">Gagnvirkt ættartré</span>
@@ -437,8 +437,8 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261219m"></script>
-  <script src="app.js?v=20261219l"></script></script></script>
+  <script src="static_client.js?v=20261219o"></script>
+  <script src="app.js?v=20261219o"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">

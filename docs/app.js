@@ -33,6 +33,36 @@ async function fetchWithTimeout(url, timeoutMs = 10000) {
   }
 }
 
+function dedupeFamilyPeople(arr) {
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const phon = (s) => (norm(s).split(' ')[0] || '').replace(/^au/, 'a').replace(/aa/g, 'a');
+  const score = (p) => (p.birth_date ? 3 : 0) + (p.birth_place ? 2 : 0) + (p.avatar_url ? 2 : 0) + (norm(p.name).split(' ').length > 1 ? 2 : 0) + (p.notes ? 1 : 0);
+  const out = [];
+  for (const item of (arr || [])) {
+    if (!item || !item.id) continue;
+    if (out.some(x => x.id === item.id)) continue;
+    const dupIdx = out.findIndex(x => {
+      const a = norm(x.name), b = norm(item.name);
+      if (!a || !b) return false;
+      const yOk = !x.birth_year || !item.birth_year || String(x.birth_year).trim() === String(item.birth_year).trim();
+      if (!yOk) return false;
+      if (a === b) return true;
+      const af = phon(a), bf = phon(b);
+      const fMatch = af && bf && (af === bf || (af.length >= 4 && bf.length >= 4 && af.slice(0, 4) === bf.slice(0, 4)));
+      if (!fMatch) return false;
+      if (a.split(' ').length === 1 || b.split(' ').length === 1) return true;
+      const al = a.split(' ').slice(-1)[0] || '', bl = b.split(' ').slice(-1)[0] || '';
+      return (al.length >= 4 && bl.length >= 4 && al.slice(0, 4) === bl.slice(0, 4)) || a.startsWith(b) || b.startsWith(a);
+    });
+    if (dupIdx >= 0) {
+      if (score(item) > score(out[dupIdx])) out[dupIdx] = item;
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 async function initApp() {
   updateDebugBar('⏳ Hleð inn gögnum...');
   initEventListeners();
@@ -489,7 +519,7 @@ function renderPersonProfile(details) {
   const spouseEl = document.getElementById('p-spouse-info');
   if (spouseEl) {
     if (family.spouse && family.spouse.length > 0) {
-      const unique = [...new Map(family.spouse.map(s => [s.id, s])).values()];
+      const unique = dedupeFamilyPeople(family.spouse);
       spouseEl.innerHTML = unique.map(s => `<div style="margin-bottom:0.15rem;">${renderRelChip(s, 'spouse')}</div>`).join('');
     } else {
       spouseEl.textContent = 'Enginn skráður';
@@ -1313,11 +1343,16 @@ window.toggleCollapseTree = function() {
   treeViewState.collapsed = !treeViewState.collapsed;
   card.classList.toggle('tree-collapsed', treeViewState.collapsed);
 
+  const btn = document.getElementById('btn-collapse-tree');
   const icon = document.getElementById('collapse-tree-icon');
   const txt = document.getElementById('collapse-tree-text');
-  if (txt) txt.textContent = treeViewState.collapsed ? 'Opna' : 'Fela';
+  if (txt) txt.textContent = treeViewState.collapsed ? '+' : 'Fela';
+  if (btn) {
+    btn.title = treeViewState.collapsed ? 'Opna ættartré' : 'Fela ættartré';
+    btn.setAttribute('aria-label', treeViewState.collapsed ? 'Opna ættartré' : 'Fela ættartré');
+  }
   if (icon) {
-    icon.setAttribute('data-lucide', treeViewState.collapsed ? 'chevron-down' : 'chevron-up');
+    icon.setAttribute('data-lucide', treeViewState.collapsed ? 'plus' : 'chevron-up');
     try { if (window.lucide) lucide.createIcons(); } catch (e) {}
   }
 };
@@ -1446,17 +1481,9 @@ async function renderInteractiveTree() {
     pGreatGrandParents.mmf = mmPar.father;
     pGreatGrandParents.mmm = mmPar.mother;
 
-    const uniqById = (arr) => {
-      const seen = new Set();
-      return (arr || []).filter(item => {
-        if (!item || !item.id || seen.has(item.id)) return false;
-        seen.add(item.id);
-        return true;
-      });
-    };
-    const spouses = uniqById(fam.spouse);
-    const children = uniqById(fam.children);
-    const siblings = uniqById(fam.siblings);
+    const spouses = dedupeFamilyPeople(fam.spouse);
+    const children = dedupeFamilyPeople(fam.children);
+    const siblings = dedupeFamilyPeople(fam.siblings);
 
     function renderNode(person, role, isFocus = false, addCfg = null, compactSize = false) {
       if (!person) {

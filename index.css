@@ -3047,13 +3047,66 @@ dialog.saga-dialog::backdrop {
   display: none;
 }
 
-/* Collapse Tree State */
+/* Collapse Tree State (Strict Single Line on Mobile & Desktop) */
 #interactive-tree-card.tree-collapsed {
   height: auto !important;
   min-height: 0 !important;
-  max-height: none !important;
+  max-height: 46px !important;
   flex: 0 0 auto !important;
-  padding: 0.5rem 0.75rem !important;
+  padding: 0.2rem 0.45rem !important;
+  gap: 0 !important;
+}
+
+#interactive-tree-card.tree-collapsed .tree-toolbar {
+  flex-wrap: nowrap !important;
+  padding: 0.16rem 0.45rem !important;
+  gap: 0.35rem !important;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+#interactive-tree-card.tree-collapsed .tree-toolbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#interactive-tree-card.tree-collapsed .tree-toolbar-title {
+  font-size: 0.8rem;
+}
+
+#interactive-tree-card.tree-collapsed .tree-toolbar-actions {
+  flex-wrap: nowrap !important;
+  flex-shrink: 0;
+  gap: 0.25rem !important;
+}
+
+#interactive-tree-card.tree-collapsed #btn-tree-density,
+#interactive-tree-card.tree-collapsed #tree-zoom-group,
+#interactive-tree-card.tree-collapsed #btn-tree-mobile-mode,
+#interactive-tree-card.tree-collapsed #maximize-tree-text,
+#interactive-tree-card.tree-collapsed #collapse-tree-icon {
+  display: none !important;
+}
+
+#interactive-tree-card.tree-collapsed #btn-collapse-tree {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 0.45rem !important;
+  justify-content: center;
+  font-size: 1.05rem !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  background: rgba(184, 134, 11, 0.22) !important;
+  border-color: rgba(184, 134, 11, 0.55) !important;
+  color: #f6e09a !important;
+}
+
+#interactive-tree-card.tree-collapsed #btn-maximize-tree {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 0.38rem !important;
+  justify-content: center;
 }
 
 #interactive-tree-card.tree-collapsed .saga-tree-canvas {
@@ -3656,6 +3709,15 @@ details.st-m-section[open] > summary.st-m-header::after {
 
 /* Mobile Responsive Overrides */
 @media (max-width: 900px) {
+  .workspace-container {
+    height: calc(100dvh - 46px) !important;
+  }
+  #person-details-card {
+    flex: 1 1 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
   .header-pill-btn span {
     display: none;
   }
@@ -3666,8 +3728,7 @@ details.st-m-section[open] > summary.st-m-header::after {
     display: none;
   }
   .tree-workspace-card.tree-collapsed .tree-toolbar-focus-pill {
-    display: inline-block;
-    max-width: 120px;
+    display: none !important;
   }
   .tree-zoom-group {
     display: none;
@@ -3694,8 +3755,8 @@ details.st-m-section[open] > summary.st-m-header::after {
     max-height: none !important;
   }
   .tree-workspace-card:not(.tree-fullview):not(.tree-collapsed) .saga-tree-canvas {
-    min-height: 260px;
-    max-height: 48dvh;
+    min-height: 220px;
+    max-height: 44dvh;
     padding: 0.65rem;
   }
 }

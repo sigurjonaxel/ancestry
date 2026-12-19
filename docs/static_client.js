@@ -340,15 +340,34 @@ function applyLocalOverrides(data) {
   try {
     const edits = loadLocalEdits();
     const normStr = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const phonFirst = (s) => (normStr(s).split(' ')[0] || '').replace(/^au/, 'a');
+    const phonFirst = (s) => (normStr(s).split(' ')[0] || '').replace(/^au/, 'a').replace(/aa/g, 'a');
+    const isSamePersonName = (aName, bName, aYear, bYear) => {
+      const a = normStr(aName);
+      const b = normStr(bName);
+      if (!a || !b) return false;
+      const yearOk = !aYear || !bYear || String(aYear).trim() === String(bYear).trim();
+      if (!yearOk) return false;
+      if (a === b) return true;
+      const af = phonFirst(a);
+      const bf = phonFirst(b);
+      if (!af || !bf) return false;
+      const firstMatch = af === bf || (af.length >= 4 && bf.length >= 4 && af.slice(0, 4) === bf.slice(0, 4));
+      if (!firstMatch) return false;
+      if (a.split(' ').length === 1 || b.split(' ').length === 1) return true;
+      if (a.startsWith(b) || b.startsWith(a)) return true;
+      if (aYear && bYear && String(aYear).trim() === String(bYear).trim()) return true;
+      const al = a.split(' ').slice(-1)[0] || '';
+      const bl = b.split(' ').slice(-1)[0] || '';
+      return al.length >= 4 && bl.length >= 4 && al.slice(0, 4) === bl.slice(0, 4);
+    };
     const idRemap = {};
+    let localCleaned = false;
 
     // 1. Created people (auto-deduplicate legacy localStorage entries against canonical DB/cloud records)
     for (const [pid, pObj] of Object.entries(edits.created_people || {})) {
       if (data.people.some(p => p.id === pid)) continue;
       const pName = normStr(pObj && pObj.name);
-      const pFirst = phonFirst(pObj && pObj.name);
-      const pTree = (pObj && pObj.tree_id) || 'sigurjon';
+      const pTree = (pObj && pObj.tree_id) || '';
       const pYear = String((pObj && pObj.birth_year) || '').trim();
 
       // Find any partner/relative IDs this local person was linked to
@@ -358,27 +377,40 @@ function applyLocalOverrides(data) {
           .map(ar => ar.person_id === pid ? ar.related_id : ar.person_id)
       );
 
+      // Infer tree from linked partner if pObj.tree_id was missing or wrong
+      let inferredTree = pTree;
+      for (const lpId of linkedPartners) {
+        const lp = data.people.find(x => x.id === lpId);
+        if (lp && lp.tree_id) { inferredTree = lp.tree_id; break; }
+      }
+
       const canonical = pName ? data.people.find(p => {
-        if (p.tree_id !== pTree) return false;
+        const sharesSpouse = linkedPartners.size > 0 && (data.relations || []).some(r =>
+          r.relation_type === 'spouse' &&
+          ((r.person_id === p.id && linkedPartners.has(r.related_id)) ||
+           (r.related_id === p.id && linkedPartners.has(r.person_id)))
+        );
+        if (sharesSpouse && isSamePersonName(pObj.name, p.name, pYear, p.birth_year)) {
+          return true;
+        }
+        if (inferredTree && p.tree_id !== inferredTree) return false;
         const cName = normStr(p.name);
         const cYear = String(p.birth_year || '').trim();
         if (cName === pName && (!pYear || !cYear || cYear === pYear)) return true;
-        if (pYear && cYear === pYear && pFirst && phonFirst(p.name) === pFirst) return true;
-        if (linkedPartners.size > 0 && pFirst && phonFirst(p.name) === pFirst) {
-          const sharesSpouse = (data.relations || []).some(r =>
-            r.tree_id === pTree && r.relation_type === 'spouse' &&
-            ((r.person_id === p.id && linkedPartners.has(r.related_id)) ||
-             (r.related_id === p.id && linkedPartners.has(r.person_id)))
-          );
-          if (sharesSpouse) return true;
-        }
+        if (pYear && cYear === pYear && isSamePersonName(pObj.name, p.name, pYear, cYear)) return true;
         return false;
       }) : null;
       if (canonical) {
         idRemap[pid] = canonical.id;
+        delete edits.created_people[pid];
+        edits.added_relations = (edits.added_relations || []).filter(ar => ar.person_id !== pid && ar.related_id !== pid);
+        localCleaned = true;
       } else {
         data.people.push(Object.assign({}, pObj));
       }
+    }
+    if (localCleaned) {
+      saveLocalEdits(edits);
     }
     const resolveId = (id) => idRemap[id] || id;
 
@@ -410,7 +442,7 @@ function applyLocalOverrides(data) {
       const p2 = resolveId(ar.related_id);
       if (p1 === p2) continue;
       const exists = data.relations.some(r =>
-        r.tree_id === ar.tree_id && r.person_id === p1 && r.related_id === p2 && r.relation_type === ar.relation_type
+        r.person_id === p1 && r.related_id === p2 && r.relation_type === ar.relation_type
       );
       if (!exists) data.relations.push(Object.assign({}, ar, { person_id: p1, related_id: p2 }));
     }
@@ -603,6 +635,36 @@ window.fetch = async function(resource, init) {
         return new Response(JSON.stringify(details), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
+      function dedupeRelatedPeople(list) {
+        const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const phon = (s) => (norm(s).split(' ')[0] || '').replace(/^au/, 'a').replace(/aa/g, 'a');
+        const score = (p) => (p.birth_date ? 3 : 0) + (p.birth_place ? 2 : 0) + (p.avatar_url ? 2 : 0) + (norm(p.name).split(' ').length > 1 ? 2 : 0) + (p.notes ? 1 : 0);
+        const out = [];
+        for (const item of (list || [])) {
+          if (!item || !item.id) continue;
+          if (out.some(x => x.id === item.id)) continue;
+          const dupIdx = out.findIndex(x => {
+            const a = norm(x.name), b = norm(item.name);
+            if (!a || !b) return false;
+            const yOk = !x.birth_year || !item.birth_year || String(x.birth_year).trim() === String(item.birth_year).trim();
+            if (!yOk) return false;
+            if (a === b) return true;
+            const af = phon(a), bf = phon(b);
+            const fMatch = af && bf && (af === bf || (af.length >= 4 && bf.length >= 4 && af.slice(0, 4) === bf.slice(0, 4)));
+            if (!fMatch) return false;
+            if (a.split(' ').length === 1 || b.split(' ').length === 1) return true;
+            const al = a.split(' ').slice(-1)[0] || '', bl = b.split(' ').slice(-1)[0] || '';
+            return (al.length >= 4 && bl.length >= 4 && al.slice(0, 4) === bl.slice(0, 4)) || a.startsWith(b) || b.startsWith(a);
+          });
+          if (dupIdx >= 0) {
+            if (score(item) > score(out[dupIdx])) out[dupIdx] = item;
+          } else {
+            out.push(item);
+          }
+        }
+        return out;
+      }
+
       function getDetailsForPerson(pid) {
         const cleanId = (pid || '').replace(/@/g, '');
         const person = data.people.find(p => p.id === cleanId || p.id === `@${cleanId}@`);
@@ -615,9 +677,9 @@ window.fetch = async function(resource, init) {
         const siblingRels = personRels.filter(r => r.relation_type === 'sibling');
         const father = fatherRel ? data.people.find(p => p.id === fatherRel.related_id) : null;
         const mother = motherRel ? data.people.find(p => p.id === motherRel.related_id) : null;
-        const spouse = spouseRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
-        const children = childRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
-        const siblings = siblingRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean);
+        const spouse = dedupeRelatedPeople(spouseRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean));
+        const children = dedupeRelatedPeople(childRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean));
+        const siblings = dedupeRelatedPeople(siblingRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean));
         const sources = (data.sources || []).filter(s => s.person_id === cleanId || s.person_id === `@${cleanId}@`);
         const suggestions = (data.suggestions || []).filter(s => s.person_id === cleanId || s.person_id === `@${cleanId}@`);
         return { person, family: { father, mother, spouse, children, siblings }, sources, suggestions };
