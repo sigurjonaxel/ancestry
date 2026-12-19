@@ -2282,6 +2282,32 @@ if (document.readyState === 'loading') {
   wireDialogLightDismiss();
 }
 
+window.updateCloudSyncIndicator = function(status) {
+  const pill = document.getElementById('cloud-sync-pill');
+  if (!pill) return;
+  if (status === 'connected') {
+    pill.textContent = '☁️ Skýjatengt';
+    pill.style.display = 'inline-flex';
+    pill.style.background = 'rgba(56,161,105,0.18)';
+    pill.style.borderColor = 'rgba(56,161,105,0.45)';
+    pill.style.color = '#9ae6b4';
+    pill.title = 'Allar breytingar vistast sjálfkrafa í skýið (dulkóðað)';
+  } else if (status === 'connecting') {
+    pill.textContent = '☁️ Tengist...';
+    pill.style.display = 'inline-flex';
+    pill.style.background = 'rgba(184,134,11,0.16)';
+    pill.style.borderColor = 'rgba(184,134,11,0.4)';
+    pill.style.color = 'var(--accent-gold)';
+  } else if (status === 'offline') {
+    pill.textContent = '☁️ Ótengt';
+    pill.style.display = 'inline-flex';
+    pill.style.background = 'rgba(229,62,62,0.14)';
+    pill.style.borderColor = 'rgba(229,62,62,0.45)';
+    pill.style.color = '#feb2b2';
+    pill.title = 'Skýjatenging óvirk — breytingar vistast í vafra';
+  }
+};
+
 window.updateLocalEditsBadge = function() {
   const btn = document.getElementById('btn-export-local-edits');
   const clearBtn = document.getElementById('btn-clear-local-edits');

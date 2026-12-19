@@ -125,7 +125,10 @@
         <div class="sidebar-section-compact">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
             <span style="font-size: 0.78rem; font-weight: 700; color: var(--accent-gold); text-transform: uppercase; letter-spacing: 0.5px;">Valið ættartré</span>
-            <span id="tree-stats" style="font-size: 0.72rem; color: var(--text-secondary);">0 færslur</span>
+            <div style="display: flex; align-items: center; gap: 0.45rem;">
+              <span id="cloud-sync-pill" style="display: none; font-size: 0.66rem; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: rgba(56,161,105,0.18); border: 1px solid rgba(56,161,105,0.45); color: #9ae6b4;">☁️ Ský</span>
+              <span id="tree-stats" style="font-size: 0.72rem; color: var(--text-secondary);">0 færslur</span>
+            </div>
           </div>
           
           <div style="display: flex; gap: 0.4rem; align-items: center;">
@@ -582,8 +585,9 @@
   </div>
 
   <!-- App Logic script -->
-  <script src="static_client.js?v=20261219c"></script>
-  <script src="app.js?v=20261219c"></script>
+  <script type="module" src="cloud_sync.js?v=20261219d"></script>
+  <script src="static_client.js?v=20261219d"></script>
+  <script src="app.js?v=20261219d"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">

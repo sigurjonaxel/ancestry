@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// End-to-end encrypted family genealogy vault (project: saga-ancestry-2026).
+// Authentication: Firebase Anonymous Auth (request.auth != null).
+// Capability Isolation: `vaultId` is a 64-char lowercase hex SHA-256 hash
+// derived client-side from the shared family password. All payloads (`ct`)
+// are encrypted client-side with AES-256-GCM; no plaintext PII is stored.
+//
+// Collection: vaults
+// Document ID: {vaultId} — 64-character lowercase hex string (^[0-9a-f]{64}$)
+// Access: Completely denied (read/list/write = false) to prevent vault
+//         enumeration. Parent documents are intentionally never created.
+//
+// Subcollection: vaults/{vaultId}/ops
+// Document ID: {opId} — 8..80 chars matching ^[A-Za-z0-9_-]{8,80}$
+// Access: Append-only immutable operations log (read + create; no update/delete).
+// Fields (strictly required, no extra fields allowed):
+//   - v: int (required, must equal 1) — envelope schema version
+//   - ts: int (required, 1700000000000 < ts < 4000000000000) — epoch ms
+//   - salt: string (required, 16..64 chars) — PBKDF2/HKDF salt
+//   - iv: string (required, 12..48 chars) — AES-GCM initialization vector
+//   - ct: string (required, 16..200000 chars) — encrypted operation ciphertext
+//   - clientId: string (required, 4..64 chars) — opaque client instance ID
+//
+// Subcollection: vaults/{vaultId}/avatars
+// Document ID: {personId} — 1..80 chars matching ^[A-Za-z0-9_@-]{1,80}$
+// Access: Read, create, update (re-validated), and delete for valid vaultId.
+// Fields (strictly required, no extra fields allowed):
+//   - v: int (required, must equal 1) — envelope schema version
+//   - ts: int (required, 1700000000000 < ts < 4000000000000) — epoch ms
+//   - salt: string (required, 16..64 chars) — PBKDF2/HKDF salt
+//   - iv: string (required, 12..48 chars) — AES-GCM initialization vector
+//   - ct: string (required, 16..850000 chars) — encrypted avatar ciphertext
+//   - clientId: string (required, 4..64 chars) — opaque client instance ID
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Require an active Firebase Auth session (including Anonymous Auth)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Validate 64-character lowercase hex SHA-256 vault capability ID
+    function isValidVaultId(vaultId) {
+      return vaultId is string && vaultId.matches('^[0-9a-f]{64}$');
+    }
+
+    // Validate operation document ID format and length
+    function isValidOpId(opId) {
+      return opId is string && opId.matches('^[A-Za-z0-9_-]{8,80}$');
+    }
+
+    // Validate person document ID format and length
+    function isValidPersonId(personId) {
+      return personId is string && personId.matches('^[A-Za-z0-9_@-]{1,80}$');
+    }
+
+    // Enforce exact field set (no extraneous fields, no missing required fields)
+    function hasExactFields(data, fields) {
+      return data.keys().hasOnly(fields) && data.keys().hasAll(fields);
+    }
+
+    // Validate bounded string field
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ===============================================================
+    // Domain Validators (Validator Function Pattern)
+    // ===============================================================
+
+    // Shared validator for encrypted AES-256-GCM envelopes
+    function isValidEncryptedEnvelope(data, maxCtLen) {
+      let allowedFields = ['v', 'ts', 'salt', 'iv', 'ct', 'clientId'];
+      return hasExactFields(data, allowedFields) &&
+             data.v is int && data.v == 1 &&
+             data.ts is int &&
+             data.ts > 1700000000000 &&
+             data.ts < 4000000000000 &&
+             isValidString(data.salt, 16, 64) &&
+             isValidString(data.iv, 12, 48) &&
+             isValidString(data.ct, 16, maxCtLen) &&
+             isValidString(data.clientId, 4, 64);
+    }
+
+    // Validate an encrypted operation log entry (ct up to 200 KB)
+    function isValidOp(data) {
+      return isValidEncryptedEnvelope(data, 200000);
+    }
+
+    // Validate an encrypted avatar record (ct up to 850 KB)
+    function isValidAvatar(data) {
+      return isValidEncryptedEnvelope(data, 850000);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /vaults/{vaultId} {
+      // Top-level vault documents are never readable, listable, or writable
+      // to prevent enumeration of active vault IDs.
+      allow read, write: if false;
+
+      // Append-only encrypted operations log
+      match /ops/{opId} {
+        allow read: if isAuthenticated() && isValidVaultId(vaultId);
+
+        allow create: if isAuthenticated() &&
+                         isValidVaultId(vaultId) &&
+                         isValidOpId(opId) &&
+                         isValidOp(request.resource.data);
+
+        // Strictly immutable append-only log
+        allow update, delete: if false;
+      }
+
+      // Encrypted per-person profile photos
+      match /avatars/{personId} {
+        allow read: if isAuthenticated() && isValidVaultId(vaultId);
+
+        allow create: if isAuthenticated() &&
+                         isValidVaultId(vaultId) &&
+                         isValidPersonId(personId) &&
+                         isValidAvatar(request.resource.data);
+
+        allow update: if isAuthenticated() &&
+                         isValidVaultId(vaultId) &&
+                         isValidPersonId(personId) &&
+                         isValidAvatar(request.resource.data);
+
+        allow delete: if isAuthenticated() &&
+                         isValidVaultId(vaultId) &&
+                         isValidPersonId(personId);
+      }
+    }
+
+    // Default deny for all other paths and nested subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -110,6 +110,110 @@ function splitFullName(fullName, givenNames, surname) {
 }
 
 let STATIC_DATA = null;
+let cloudSyncModulePromise = null;
+
+async function getCloudSync() {
+  if (window.SAGA_CLOUD_SYNC) return window.SAGA_CLOUD_SYNC;
+  if (!cloudSyncModulePromise) {
+    cloudSyncModulePromise = import('./cloud_sync.js?v=20261219d')
+      .then(() => window.SAGA_CLOUD_SYNC || null)
+      .catch(err => {
+        console.warn('Could not load cloud_sync.js:', err);
+        return null;
+      });
+  }
+  return cloudSyncModulePromise;
+}
+
+function applyCloudState(data, cloudState) {
+  if (!data || !cloudState) return;
+  data.people = data.people || [];
+  data.relations = data.relations || [];
+  data.sources = data.sources || [];
+
+  for (const op of (cloudState.ops || [])) {
+    if (!op || !op.op) continue;
+    if (op.op === 'create_person' && op.person && op.person.id) {
+      const idx = data.people.findIndex(p => p.id === op.person.id);
+      if (idx >= 0) Object.assign(data.people[idx], op.person);
+      else data.people.push(Object.assign({}, op.person));
+    } else if (op.op === 'update_person' && op.id && op.patch) {
+      const person = data.people.find(p => p.id === op.id || p.id === `@${op.id}@`);
+      if (person) Object.assign(person, op.patch);
+    } else if (op.op === 'delete_person' && op.id) {
+      data.people = data.people.filter(p => p.id !== op.id);
+      data.relations = data.relations.filter(r => r.person_id !== op.id && r.related_id !== op.id);
+      data.sources = data.sources.filter(s => s.person_id !== op.id);
+    } else if (op.op === 'add_relation') {
+      if (op.new_person && op.new_person.id && !data.people.some(p => p.id === op.new_person.id)) {
+        data.people.push(Object.assign({}, op.new_person));
+      }
+      for (const rr of (op.removed_pairs || [])) {
+        data.relations = data.relations.filter(r =>
+          !(r.person_id === rr.person_id && r.related_id === rr.related_id && r.relation_type === rr.relation_type)
+        );
+      }
+      for (const pr of (op.pairs || [])) {
+        const exists = data.relations.some(r =>
+          r.tree_id === pr.tree_id && r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type
+        );
+        if (!exists) data.relations.push(Object.assign({}, pr));
+      }
+    } else if (op.op === 'remove_relation') {
+      for (const rr of (op.pairs || [])) {
+        data.relations = data.relations.filter(r =>
+          !(r.person_id === rr.person_id && r.related_id === rr.related_id && r.relation_type === rr.relation_type)
+        );
+      }
+    } else if (op.op === 'add_source' && op.source) {
+      if (!data.sources.some(s => String(s.id) === String(op.source.id))) {
+        data.sources.unshift(Object.assign({}, op.source));
+      }
+    } else if (op.op === 'update_source' && op.source_id) {
+      const src = data.sources.find(s => String(s.id) === String(op.source_id));
+      if (src) {
+        src.title = op.title || src.title;
+        src.snippet = op.snippet !== undefined ? op.snippet : src.snippet;
+        src.link = op.link !== undefined ? op.link : src.link;
+      }
+    } else if (op.op === 'delete_source' && op.source_id) {
+      data.sources = data.sources.filter(s => String(s.id) !== String(op.source_id));
+    }
+  }
+
+  for (const [pid, avatarUrl] of Object.entries(cloudState.avatars || {})) {
+    const cleanId = (pid || '').replace(/@/g, '');
+    const person = data.people.find(p => p.id === cleanId || p.id === `@${cleanId}@`);
+    if (person && avatarUrl) {
+      person.avatar_url = avatarUrl;
+      person.avatar_verified = 1;
+    }
+  }
+}
+
+async function syncOpToCloud(opPayload) {
+  try {
+    const cloud = await getCloudSync();
+    if (cloud && typeof cloud.pushCloudOp === 'function') {
+      return await cloud.pushCloudOp(opPayload);
+    }
+  } catch (e) {
+    console.warn('syncOpToCloud error:', e);
+  }
+  return false;
+}
+
+async function syncAvatarToCloud(personId, dataUrl) {
+  try {
+    const cloud = await getCloudSync();
+    if (cloud && typeof cloud.pushCloudAvatar === 'function') {
+      return await cloud.pushCloudAvatar(personId, dataUrl);
+    }
+  } catch (e) {
+    console.warn('syncAvatarToCloud error:', e);
+  }
+  return false;
+}
 let encryptedBufferPromise = null;
 let resolveStaticData = null;
 let staticDataPromise = new Promise((resolve) => {
@@ -248,6 +352,16 @@ window.attemptSagaAuth = async function(password, rememberMe = true) {
     if (!encBuf) throw new Error('Ekki tókst að sækja dulkóðuð gögn.');
 
     const data = await decryptBuffer(encBuf, password);
+    try {
+      const cloud = await getCloudSync();
+      if (cloud && typeof cloud.initCloudSync === 'function') {
+        if (btnText) btnText.textContent = 'Samstilli við ský... ☁️';
+        const cloudState = await cloud.initCloudSync(password);
+        applyCloudState(data, cloudState);
+      }
+    } catch (cloudErr) {
+      console.warn('Cloud sync init skipped:', cloudErr);
+    }
     applyLocalOverrides(data);
     STATIC_DATA = data;
     console.log('🔓 Dulkóðun tókst! Ættartré opnað:', data.people.length, 'einstaklingar.');
@@ -472,16 +586,19 @@ window.fetch = async function(resource, init) {
         };
         Object.assign(person, patch);
 
-        const edits = loadLocalEdits();
-        if (edits.created_people[person.id]) {
-          Object.assign(edits.created_people[person.id], patch);
-        } else {
-          edits.updated_people[person.id] = Object.assign(edits.updated_people[person.id] || {}, patch);
+        const cloudOk = await syncOpToCloud({ op: 'update_person', id: person.id, patch });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          if (edits.created_people[person.id]) {
+            Object.assign(edits.created_people[person.id], patch);
+          } else {
+            edits.updated_people[person.id] = Object.assign(edits.updated_people[person.id] || {}, patch);
+          }
+          saveLocalEdits(edits);
         }
-        saveLocalEdits(edits);
 
         const details = getDetailsForPerson(person.id);
-        return new Response(JSON.stringify({ status: 'success', message: `Upplýsingar um ${full} vistaðar (í vafra)!`, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? `☁️ ${full} vistað í skýið!` : `Upplýsingar um ${full} vistaðar (í vafra)!`, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/create_person')) {
@@ -517,12 +634,15 @@ window.fetch = async function(resource, init) {
         };
         data.people.push(newPerson);
 
-        const edits = loadLocalEdits();
-        edits.created_people[newId] = newPerson;
-        saveLocalEdits(edits);
+        const cloudOk = await syncOpToCloud({ op: 'create_person', person: newPerson });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          edits.created_people[newId] = newPerson;
+          saveLocalEdits(edits);
+        }
 
         const details = getDetailsForPerson(newId);
-        return new Response(JSON.stringify({ status: 'success', message: `${full} bætt við (í vafra)!`, person_id: newId, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? `☁️ ${full} bætt við í skýið!` : `${full} bætt við (í vafra)!`, person_id: newId, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/delete_person')) {
@@ -537,17 +657,20 @@ window.fetch = async function(resource, init) {
         data.relations = (data.relations || []).filter(r => r.person_id !== realId && r.related_id !== realId);
         data.sources = (data.sources || []).filter(s => s.person_id !== realId);
 
-        const edits = loadLocalEdits();
-        if (edits.created_people[realId]) {
-          delete edits.created_people[realId];
-        } else {
-          delete edits.updated_people[realId];
-          if (!edits.deleted_people.includes(realId)) edits.deleted_people.push(realId);
+        const cloudOk = await syncOpToCloud({ op: 'delete_person', id: realId });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          if (edits.created_people[realId]) {
+            delete edits.created_people[realId];
+          } else {
+            delete edits.updated_people[realId];
+            if (!edits.deleted_people.includes(realId)) edits.deleted_people.push(realId);
+          }
+          edits.added_relations = edits.added_relations.filter(r => r.person_id !== realId && r.related_id !== realId);
+          saveLocalEdits(edits);
         }
-        edits.added_relations = edits.added_relations.filter(r => r.person_id !== realId && r.related_id !== realId);
-        saveLocalEdits(edits);
 
-        return new Response(JSON.stringify({ status: 'success', message: `${person.name} fjarlægð(ur).`, deleted_id: realId, tree_id: person.tree_id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? `☁️ ${person.name} fjarlægð(ur) úr skýinu.` : `${person.name} fjarlægð(ur).`, deleted_id: realId, tree_id: person.tree_id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/add_relation')) {
@@ -562,8 +685,9 @@ window.fetch = async function(resource, init) {
         let relId = String(body.related_id || u.searchParams.get('related_id') || '').replace(/@/g, '').trim();
         let relName = String(body.name || u.searchParams.get('name') || '').trim();
         let createdNew = false;
+        let createdPersonObj = null;
+        const removedPairs = [];
 
-        const edits = loadLocalEdits();
         if (relId) {
           if (relId === person.id) {
             return new Response(JSON.stringify({ error: 'Ekki er hægt að tengja einstakling við sjálfan sig.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
@@ -585,7 +709,7 @@ window.fetch = async function(resource, init) {
           const death_date = String(body.death_date || '').trim();
           const death_year = extractYearFromDate(death_date, body.death_year || '');
           relId = `I_ADD_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-          const newPerson = {
+          createdPersonObj = {
             id: relId,
             tree_id: treeId,
             name: full,
@@ -603,8 +727,7 @@ window.fetch = async function(resource, init) {
             notes: String(body.notes || ''),
             updated_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
           };
-          data.people.push(newPerson);
-          edits.created_people[relId] = newPerson;
+          data.people.push(createdPersonObj);
           relName = full;
           createdNew = true;
         }
@@ -618,8 +741,8 @@ window.fetch = async function(resource, init) {
               !(r.person_id === person.id && r.related_id === or.related_id && r.relation_type === relType) &&
               !(r.person_id === or.related_id && r.related_id === person.id && r.relation_type === 'child')
             );
-            edits.removed_relations.push({ person_id: person.id, related_id: or.related_id, relation_type: relType });
-            edits.removed_relations.push({ person_id: or.related_id, related_id: person.id, relation_type: 'child' });
+            removedPairs.push({ person_id: person.id, related_id: or.related_id, relation_type: relType });
+            removedPairs.push({ person_id: or.related_id, related_id: person.id, relation_type: 'child' });
           }
         }
 
@@ -636,15 +759,29 @@ window.fetch = async function(resource, init) {
           if (!data.relations.some(r => r.tree_id === pr.tree_id && r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type)) {
             data.relations.push(pr);
           }
-          edits.removed_relations = edits.removed_relations.filter(r => !(r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type));
-          if (!edits.added_relations.some(r => r.tree_id === pr.tree_id && r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type)) {
-            edits.added_relations.push(pr);
-          }
         }
-        saveLocalEdits(edits);
+
+        const cloudOk = await syncOpToCloud({
+          op: 'add_relation',
+          new_person: createdPersonObj,
+          removed_pairs: removedPairs,
+          pairs
+        });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          if (createdPersonObj) edits.created_people[relId] = createdPersonObj;
+          for (const rr of removedPairs) edits.removed_relations.push(rr);
+          for (const pr of pairs) {
+            edits.removed_relations = edits.removed_relations.filter(r => !(r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type));
+            if (!edits.added_relations.some(r => r.tree_id === pr.tree_id && r.person_id === pr.person_id && r.related_id === pr.related_id && r.relation_type === pr.relation_type)) {
+              edits.added_relations.push(pr);
+            }
+          }
+          saveLocalEdits(edits);
+        }
 
         const details = getDetailsForPerson(person.id);
-        return new Response(JSON.stringify({ status: 'success', message: `Tengsl við ${relName} vistuð (í vafra)!`, related_id: relId, created_new: createdNew, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? `☁️ Tengsl við ${relName} vistuð í skýið!` : `Tengsl við ${relName} vistuð (í vafra)!`, related_id: relId, created_new: createdNew, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/remove_relation')) {
@@ -666,20 +803,25 @@ window.fetch = async function(resource, init) {
           toRemove.push({ person_id: relatedId, related_id: personId, relation_type: relType });
         }
 
-        const edits = loadLocalEdits();
         for (const rem of toRemove) {
           data.relations = (data.relations || []).filter(r =>
             !(r.person_id === rem.person_id && r.related_id === rem.related_id && r.relation_type === rem.relation_type)
           );
-          edits.added_relations = edits.added_relations.filter(r =>
-            !(r.person_id === rem.person_id && r.related_id === rem.related_id && r.relation_type === rem.relation_type)
-          );
-          edits.removed_relations.push(rem);
         }
-        saveLocalEdits(edits);
+        const cloudOk = await syncOpToCloud({ op: 'remove_relation', pairs: toRemove });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          for (const rem of toRemove) {
+            edits.added_relations = edits.added_relations.filter(r =>
+              !(r.person_id === rem.person_id && r.related_id === rem.related_id && r.relation_type === rem.relation_type)
+            );
+            edits.removed_relations.push(rem);
+          }
+          saveLocalEdits(edits);
+        }
 
         const details = getDetailsForPerson(personId);
-        return new Response(JSON.stringify({ status: 'success', message: 'Tengsl fjarlægð.', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? '☁️ Tengsl fjarlægð í skýinu.' : 'Tengsl fjarlægð.', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/add_source')) {
@@ -702,12 +844,15 @@ window.fetch = async function(resource, init) {
         data.sources = data.sources || [];
         data.sources.unshift(newSrc);
 
-        const edits = loadLocalEdits();
-        edits.added_sources.push(newSrc);
-        saveLocalEdits(edits);
+        const cloudOk = await syncOpToCloud({ op: 'add_source', source: newSrc });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          edits.added_sources.push(newSrc);
+          saveLocalEdits(edits);
+        }
 
         const details = getDetailsForPerson(personId);
-        return new Response(JSON.stringify({ status: 'success', message: 'Heimild bætt við!', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? '☁️ Heimild vistuð í skýið!' : 'Heimild bætt við!', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/update_source')) {
@@ -722,14 +867,17 @@ window.fetch = async function(resource, init) {
           src.title = title;
           src.snippet = snippet;
           src.link = link;
-          const edits = loadLocalEdits();
-          const addedMatch = edits.added_sources.find(s => String(s.id) === String(sourceId));
-          if (addedMatch) {
-            Object.assign(addedMatch, { title, snippet, link });
-          } else {
-            edits.updated_sources[String(sourceId)] = { title, snippet, link };
+          const cloudOk = await syncOpToCloud({ op: 'update_source', source_id: sourceId, person_id: personId, title, snippet, link });
+          if (!cloudOk) {
+            const edits = loadLocalEdits();
+            const addedMatch = edits.added_sources.find(s => String(s.id) === String(sourceId));
+            if (addedMatch) {
+              Object.assign(addedMatch, { title, snippet, link });
+            } else {
+              edits.updated_sources[String(sourceId)] = { title, snippet, link };
+            }
+            saveLocalEdits(edits);
           }
-          saveLocalEdits(edits);
         }
         const details = getDetailsForPerson(personId);
         return new Response(JSON.stringify({ status: 'success', message: 'Heimild uppfærð!', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -771,10 +919,13 @@ window.fetch = async function(resource, init) {
         const sourceId = parseInt(u.searchParams.get('source_id'));
         const personId = (u.searchParams.get('person_id') || '').replace(/@/g, '');
         data.sources = (data.sources || []).filter(s => s.id !== sourceId);
-        const edits = loadLocalEdits();
-        edits.added_sources = edits.added_sources.filter(s => s.id !== sourceId);
-        if (!edits.deleted_sources.includes(sourceId)) edits.deleted_sources.push(sourceId);
-        saveLocalEdits(edits);
+        const cloudOk = await syncOpToCloud({ op: 'delete_source', source_id: sourceId, person_id: personId });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          edits.added_sources = edits.added_sources.filter(s => s.id !== sourceId);
+          if (!edits.deleted_sources.includes(sourceId)) edits.deleted_sources.push(sourceId);
+          saveLocalEdits(edits);
+        }
         const details = getDetailsForPerson(personId);
         return new Response(JSON.stringify({ status: 'ok', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
@@ -787,17 +938,20 @@ window.fetch = async function(resource, init) {
           person.avatar_url = imagePath;
           person.avatar_verified = imagePath ? 1 : 0;
         }
-        try {
-          const raw = localStorage.getItem('saga_person_avatar_overrides');
-          const overrides = raw ? JSON.parse(raw) : {};
-          if (imagePath) {
-            overrides[personId] = imagePath;
-          } else {
-            delete overrides[personId];
+        const cloudOk = await syncAvatarToCloud(personId, imagePath);
+        if (!cloudOk) {
+          try {
+            const raw = localStorage.getItem('saga_person_avatar_overrides');
+            const overrides = raw ? JSON.parse(raw) : {};
+            if (imagePath) {
+              overrides[personId] = imagePath;
+            } else {
+              delete overrides[personId];
+            }
+            localStorage.setItem('saga_person_avatar_overrides', JSON.stringify(overrides));
+          } catch (e) {
+            console.warn('Could not save avatar override to localStorage:', e);
           }
-          localStorage.setItem('saga_person_avatar_overrides', JSON.stringify(overrides));
-        } catch (e) {
-          console.warn('Could not save avatar override to localStorage:', e);
         }
         const details = getDetailsForPerson(personId);
         return new Response(JSON.stringify({ status: 'ok', details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -857,19 +1011,22 @@ window.fetch = async function(resource, init) {
           person.avatar_verified = 1;
         }
 
-        try {
-          const raw = localStorage.getItem('saga_person_avatar_overrides');
-          const overrides = raw ? JSON.parse(raw) : {};
-          if (dataUrl) {
-            overrides[personId] = dataUrl;
+        const cloudOk = dataUrl ? await syncAvatarToCloud(personId, dataUrl) : false;
+        if (!cloudOk) {
+          try {
+            const raw = localStorage.getItem('saga_person_avatar_overrides');
+            const overrides = raw ? JSON.parse(raw) : {};
+            if (dataUrl) {
+              overrides[personId] = dataUrl;
+            }
+            localStorage.setItem('saga_person_avatar_overrides', JSON.stringify(overrides));
+          } catch (e) {
+            console.warn('Could not save uploaded avatar to localStorage:', e);
           }
-          localStorage.setItem('saga_person_avatar_overrides', JSON.stringify(overrides));
-        } catch (e) {
-          console.warn('Could not save uploaded avatar to localStorage:', e);
         }
 
         const details = getDetailsForPerson(personId);
-        return new Response(JSON.stringify({ status: 'success', message: 'Prófílmynd uppfærð!', details }), {
+        return new Response(JSON.stringify({ status: 'success', message: cloudOk ? '☁️ Prófílmynd vistuð í skýið!' : 'Prófílmynd uppfærð!', details }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -1098,13 +1255,16 @@ window.fetch = async function(resource, init) {
         p.notes = newNotes;
         p.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
-        const edits = loadLocalEdits();
-        if (edits.created_people[p.id]) {
-          edits.created_people[p.id].notes = newNotes;
-        } else {
-          edits.updated_people[p.id] = Object.assign(edits.updated_people[p.id] || {}, { notes: newNotes, updated_at: p.updated_at });
+        const cloudOk = await syncOpToCloud({ op: 'update_person', id: p.id, patch: { notes: newNotes, updated_at: p.updated_at } });
+        if (!cloudOk) {
+          const edits = loadLocalEdits();
+          if (edits.created_people[p.id]) {
+            edits.created_people[p.id].notes = newNotes;
+          } else {
+            edits.updated_people[p.id] = Object.assign(edits.updated_people[p.id] || {}, { notes: newNotes, updated_at: p.updated_at });
+          }
+          saveLocalEdits(edits);
         }
-        saveLocalEdits(edits);
 
         const updatedDetails = getDetailsForPerson(p.id);
         return new Response(JSON.stringify({ status: 'ok', details: updatedDetails }), { status: 200, headers: { 'Content-Type': 'application/json' } });
