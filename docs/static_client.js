@@ -1331,11 +1331,16 @@ window.fetch = async function(resource, init) {
           const by = parseInt(p.birth_year);
           const dy = parseInt(p.death_year);
           if (!isNaN(by) && !isNaN(dy) && dy >= by && (dy - by) <= 115) {
-            lifespans.push({ name: p.name, birth: by, death: dy, age: dy - by });
+            lifespans.push({ id: p.id, name: p.name, birth: by, death: dy, age: dy - by });
           }
         });
         lifespans.sort((a, b) => b.age - a.age);
         const avg_lifespan = lifespans.length ? +(lifespans.reduce((s, x) => s + x.age, 0) / lifespans.length).toFixed(1) : 0;
+        const adultLifespans = lifespans.filter(x => x.age >= 15);
+        const avg_lifespan_adult = adultLifespans.length ? +(adultLifespans.reduce((s, x) => s + x.age, 0) / adultLifespans.length).toFixed(1) : avg_lifespan;
+        const adultAgesSorted = adultLifespans.map(x => x.age).sort((a, b) => a - b);
+        const median_lifespan_adult = adultAgesSorted.length ? adultAgesSorted[Math.floor(adultAgesSorted.length / 2)] : 0;
+        const infant_deaths_under5 = lifespans.filter(x => x.age < 5).length;
         
         // Large families
         const childCountMap = new Map();
@@ -1419,6 +1424,11 @@ window.fetch = async function(resource, init) {
           latest_birth,
           span_years: latest_birth - earliest_birth,
           avg_lifespan,
+          avg_lifespan_adult,
+          median_lifespan_adult,
+          infant_deaths_under5,
+          lifespan_count: lifespans.length,
+          adult_lifespan_count: adultLifespans.length,
           oldest_people: lifespans.slice(0, 5),
           top_male_names,
           top_female_names,

@@ -2466,6 +2466,182 @@ function renderPedigreeCollapseHtml(pc) {
   `;
 }
 
+async function computeCrossTreeHighlights() {
+  if (typeof loadRelCalcGraph !== 'function' || typeof collectAncestorPaths !== 'function') return null;
+  const g = await loadRelCalcGraph('all');
+  const { peopleMap, parentsMap, adjMap } = g;
+  const SIG_ID = resolveRelCalcId('I212097023483');
+  const LOA_ID = resolveRelCalcId('I272771958737');
+  const sigP = peopleMap.get(SIG_ID);
+  const loaP = peopleMap.get(LOA_ID);
+  if (!sigP || !loaP) return null;
+
+  // Build quick helper for minimal LCA between a fixed root's ancestor map and a candidate person
+  const ancSig = collectAncestorPaths(SIG_ID, parentsMap);
+  const ancLoa = collectAncestorPaths(LOA_ID, parentsMap);
+
+  function findBestBloodKinship(rootAncMap, rootPerson, candId, maxTotal = 14) {
+    if (candId === rootPerson.id) return null;
+    const candAnc = collectAncestorPaths(candId, parentsMap);
+    const cands = [];
+    for (const [aid, infoR] of rootAncMap.entries()) {
+      const infoC = candAnc.get(aid);
+      if (!infoC) continue;
+      const dR = infoR.dist;
+      const dC = infoC.dist;
+      if (dR + dC > maxTotal || dR === 0 || dC === 0) continue;
+      cands.push({ aid, dR, dC, total: dR + dC, pR: infoR.path, pC: infoC.path });
+    }
+    if (!cands.length) return null;
+    const minimal = cands.filter(c => !cands.some(o => {
+      if (o.aid === c.aid) return false;
+      const oPars = parentsMap.get(o.aid);
+      if (oPars && oPars.has(c.aid)) return true;
+      return c.pR.includes(o.aid) && c.pC.includes(o.aid);
+    }));
+    minimal.sort((a, b) => (a.total - b.total) || (Math.max(a.dR, a.dC) - Math.max(b.dR, b.dC)));
+    const primary = minimal[0];
+    const candP = peopleMap.get(candId);
+    const label = typeof describeIcelandicBloodKinship === 'function'
+      ? describeIcelandicBloodKinship(primary.dR, primary.dC, rootPerson, candP, minimal.length)
+      : `${primary.dR} ↔ ${primary.dC} liðir`;
+    return {
+      person: candP,
+      dR: primary.dR,
+      dC: primary.dC,
+      total: primary.total,
+      label,
+      lcas: minimal.slice(0, 2).map(m => peopleMap.get(m.aid)).filter(Boolean)
+    };
+  }
+
+  // Compute blood relatives of Sigurjón (within sigurjon) and Lóa (within loa) to identify married-in spouses
+  function getTreeBloodSet(rootId, treeTag) {
+    // All descendants of ancestors of rootId
+    const anc = rootId === SIG_ID ? ancSig : ancLoa;
+    const blood = new Set(anc.keys());
+    const q = Array.from(anc.keys());
+    while (q.length) {
+      const u = q.shift();
+      for (const e of (adjMap.get(u) || [])) {
+        if (e.type === 'child' && !blood.has(e.to)) {
+          const tp = peopleMap.get(e.to);
+          if (tp && tp.trees && tp.trees.has(treeTag)) {
+            blood.add(e.to);
+            q.push(e.to);
+          }
+        }
+      }
+    }
+    return blood;
+  }
+
+  const sigBlood = getTreeBloodSet(SIG_ID, 'sigurjon');
+  const loaBlood = getTreeBloodSet(LOA_ID, 'loa');
+
+  function findSpouseLinks(spouseTreeTag, spouseTreeBlood, otherRootId, otherRootAnc, otherRootPerson) {
+    const out = [];
+    for (const [pid, p] of peopleMap.entries()) {
+      if (pid === SIG_ID || pid === LOA_ID) continue;
+      if (!p.trees || !p.trees.has(spouseTreeTag)) continue;
+      if (spouseTreeBlood.has(pid)) continue;
+      // Must be married to / co-parent with a blood relative in spouseTreeTag, and born >= 1900 (modern/recent)
+      const by = parseInt(p.birth_year);
+      if (isNaN(by) || by < 1900) continue;
+      const partnerIds = new Set();
+      for (const e of (adjMap.get(pid) || [])) {
+        if (e.type === 'spouse' && spouseTreeBlood.has(e.to)) partnerIds.add(e.to);
+        if (e.type === 'child' && spouseTreeBlood.has(e.to)) {
+          for (const parId of (parentsMap.get(e.to) || [])) {
+            if (parId !== pid && spouseTreeBlood.has(parId)) partnerIds.add(parId);
+          }
+        }
+      }
+      if (!partnerIds.size) continue;
+      const kin = findBestBloodKinship(otherRootAnc, otherRootPerson, pid, 13);
+      if (!kin) continue;
+      const partners = Array.from(partnerIds).map(x => peopleMap.get(x)).filter(Boolean);
+      out.push({ ...kin, partners, rootId: otherRootId });
+    }
+    out.sort((a, b) => (a.total - b.total) || (Math.max(a.dR, a.dC) - Math.max(b.dR, b.dC)) || (a.person.name || '').localeCompare(b.person.name || '', 'is'));
+    return out;
+  }
+
+  const sigLoaKin = findBestBloodKinship(ancSig, sigP, LOA_ID, 18);
+  const loaSpousesVsSig = findSpouseLinks('loa', loaBlood, SIG_ID, ancSig, sigP);
+  const sigSpousesVsLoa = findSpouseLinks('sigurjon', sigBlood, LOA_ID, ancLoa, loaP);
+
+  return { sigP, loaP, sigLoaKin, loaSpousesVsSig, sigSpousesVsLoa };
+}
+
+function renderCrossTreeHighlightsHtml(ct) {
+  if (!ct) return '';
+  const fmtYr = (p) => {
+    const by = p?.birth_year || '';
+    const dy = p?.death_year || '';
+    if (!by && !dy) return '';
+    return ` (${by || '?'}${dy ? '–' + dy : ''})`;
+  };
+  const xLink = (p) => {
+    if (!p) return '';
+    return `<button type="button" class="pc-link" onclick="closeTreeStatsModal(); jumpFromRelCalc('${escapeHtmlSafe(p.id)}')">${escapeHtmlSafe(p.name || '')}</button><span class="pc-yr">${escapeHtmlSafe(fmtYr(p))}</span>`;
+  };
+  const renderList = (arr, rootId) => arr.length
+    ? arr.map(item => {
+        const badgeCls = item.total <= 8 ? 'pc-badge-hot' : (item.total <= 10 ? 'pc-badge-warm' : 'pc-badge-cool');
+        const partnerStr = item.partners.map(pt => xLink(pt)).join(', ');
+        const lcaStr = item.lcas.map(l => xLink(l)).join(' &amp; ');
+        return `
+          <div class="pc-couple-card">
+            <div class="pc-couple-head">
+              <span class="pc-badge ${badgeCls}">${escapeHtmlSafe(item.label)}</span>
+              <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(rootId)}', '${escapeHtmlSafe(item.person.id)}')" title="Rekja í skyldleikareikni">🧬 Rekja</button>
+            </div>
+            <div class="pc-couple-names">${xLink(item.person)}</div>
+            <div class="pc-couple-meta">Maki: ${partnerStr}</div>
+            <div class="pc-couple-lca">Sameiginleg(ur) forfaðir (${item.dR} ↔ ${item.dC}): ${lcaStr}</div>
+          </div>
+        `;
+      }).join('')
+    : '<div style="font-size:0.82rem; color:var(--text-muted);">Engar tengingar skráðar ennþá.</div>';
+
+  const coupleBanner = ct.sigLoaKin
+    ? `
+      <div class="pc-couple-card" style="background: rgba(56, 189, 248, 0.08); border-color: rgba(56, 189, 248, 0.3); margin-bottom: 0.85rem;">
+        <div class="pc-couple-head">
+          <span class="pc-badge pc-badge-cool">💑 ${escapeHtmlSafe(ct.sigLoaKin.label)} • 5 sameiginlegir forfeður innan 8 liða</span>
+          <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(ct.sigP.id)}', '${escapeHtmlSafe(ct.loaP.id)}')">🧬 Rekja okkur</button>
+        </div>
+        <div class="pc-couple-names">${xLink(ct.sigP)} <span style="color:var(--text-muted);">&amp;</span> ${xLink(ct.loaP)}</div>
+        <div class="pc-couple-lca">Nánustu forfeður: ${ct.sigLoaKin.lcas.map(l => xLink(l)).join(' &amp; ')}</div>
+      </div>
+    `
+    : '';
+
+  return `
+    <div class="pedigree-collapse-section" style="background: rgba(56, 189, 248, 0.035); border-color: rgba(56, 189, 248, 0.25);">
+      <div class="pc-header-row">
+        <h4 class="pc-section-title" style="color: #7dd3fc;">🤝 Skemmtilegar krosstengingar (Sigurjón ↔ Lóa)</h4>
+        <div class="pc-summary-pills">
+          <span class="pc-pill">S ↔ Lóu-makar: ${ct.loaSpousesVsSig.length}</span>
+          <span class="pc-pill">L ↔ Sigurjóns-makar: ${ct.sigSpousesVsLoa.length}</span>
+        </div>
+      </div>
+      ${coupleBanner}
+      <div class="stats-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+        <div class="pc-col">
+          <div class="pc-col-label">💍 Makar í Lóutré skyldir Sigurjóni</div>
+          <div class="pc-list">${renderList(ct.loaSpousesVsSig, ct.sigP.id)}</div>
+        </div>
+        <div class="pc-col">
+          <div class="pc-col-label">💍 Makar í Sigurjónstré skyldir Lóu</div>
+          <div class="pc-list">${renderList(ct.sigSpousesVsLoa, ct.loaP.id)}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 window.openTreeStatsModal = async function() {
   const modal = document.getElementById('modal-tree-stats');
   const bodyEl = document.getElementById('tree-stats-body');
@@ -2477,9 +2653,10 @@ window.openTreeStatsModal = async function() {
   bodyEl.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Reikna tölfræði og ættfléttur fyrir ${activeTreeName}...</div>`;
   
   try {
-    const [statsRes, graphRes] = await Promise.all([
+    const [statsRes, graphRes, crossHighlights] = await Promise.all([
       fetch(`/api/tree_stats?tree_id=${currentTree}`),
-      fetch(`/api/tree_graph?tree_id=${currentTree}`)
+      fetch(`/api/tree_graph?tree_id=${currentTree}`),
+      computeCrossTreeHighlights().catch(() => null)
     ]);
     const d = await statsRes.json();
     let pedigreeHtml = '';
@@ -2492,6 +2669,12 @@ window.openTreeStatsModal = async function() {
     } catch (pcErr) {
       console.warn('Pedigree collapse calc failed:', pcErr);
     }
+    const crossHtml = renderCrossTreeHighlightsHtml(crossHighlights);
+    const adultAvg = d.avg_lifespan_adult != null ? d.avg_lifespan_adult : d.avg_lifespan;
+    const medianTxt = d.median_lifespan_adult ? `Miðgildi ${d.median_lifespan_adult} ár` : 'Fullorðnir (15+ ára)';
+    const infantNote = d.infant_deaths_under5 > 0
+      ? ` • Allir m.t.t. ungbarnadauða: ${d.avg_lifespan} ár (${d.infant_deaths_under5} &lt; 5 ára)`
+      : '';
     
     bodyEl.innerHTML = `
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
@@ -2506,11 +2689,13 @@ window.openTreeStatsModal = async function() {
           <div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.2rem;">Árin ${d.earliest_birth} – ${d.latest_birth}</div>
         </div>
         <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; text-align: center;">
-          <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Meðalaldur (látinna)</div>
-          <div style="font-size: 1.6rem; font-weight: 700; color: #2ecc71; margin-top: 0.2rem;">${d.avg_lifespan} ár</div>
-          <div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.2rem;">Yfir allar aldir</div>
+          <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Meðalaldur fullorðinna (15+)</div>
+          <div style="font-size: 1.6rem; font-weight: 700; color: #2ecc71; margin-top: 0.2rem;">${adultAvg} ár</div>
+          <div style="font-size: 0.71rem; color: var(--text-secondary); margin-top: 0.2rem; line-height: 1.3;">${medianTxt}${infantNote}</div>
         </div>
       </div>
+
+      ${crossHtml}
 
       ${pedigreeHtml}
 

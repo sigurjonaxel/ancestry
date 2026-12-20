@@ -335,6 +335,11 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
 
         lifespans.sort(key=lambda x: x['age'], reverse=True)
         avg_lifespan = round(sum(x['age'] for x in lifespans) / len(lifespans), 1) if lifespans else 0
+        adult_lifespans = [x for x in lifespans if x['age'] >= 15]
+        avg_lifespan_adult = round(sum(x['age'] for x in adult_lifespans) / len(adult_lifespans), 1) if adult_lifespans else avg_lifespan
+        adult_sorted = sorted(x['age'] for x in adult_lifespans)
+        median_lifespan_adult = adult_sorted[len(adult_sorted) // 2] if adult_sorted else 0
+        infant_deaths_under5 = sum(1 for x in lifespans if x['age'] < 5)
 
         from collections import Counter
         first_names_m = Counter()
@@ -416,6 +421,11 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             "latest_birth": latest_birth,
             "span_years": latest_birth - earliest_birth,
             "avg_lifespan": avg_lifespan,
+            "avg_lifespan_adult": avg_lifespan_adult,
+            "median_lifespan_adult": median_lifespan_adult,
+            "infant_deaths_under5": infant_deaths_under5,
+            "lifespan_count": len(lifespans),
+            "adult_lifespan_count": len(adult_lifespans),
             "oldest_people": lifespans[:5],
             "top_male_names": first_names_m.most_common(5),
             "top_female_names": first_names_f.most_common(5),
