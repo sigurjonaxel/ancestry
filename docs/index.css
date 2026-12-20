@@ -5644,3 +5644,808 @@ details.st-m-section[open] > summary.st-m-header::after {
     justify-content: center !important;
   }
 }
+
+/* =========================================================
+   SAGA STUDIO SUITE (Time Machine, DNA/cM, Heritage Book, Quiz)
+   ========================================================= */
+.studio-dialog {
+  width: min(960px, calc(100vw - 0.85rem)) !important;
+  max-height: min(92dvh, 880px) !important;
+}
+
+.studio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  padding-bottom: 0.25rem;
+}
+
+/* 1. Time Machine */
+.tm-slider-panel {
+  flex-shrink: 0;
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(18, 24, 34, 0.92);
+  border: 1px solid rgba(184, 134, 11, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.tm-year-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tm-year-big {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent-gold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.tm-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.tm-preset-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.tm-preset-btn.active {
+  background: rgba(184, 134, 11, 0.28);
+  border-color: rgba(212, 160, 23, 0.75);
+  color: #fde68a;
+}
+
+.tm-range {
+  width: 100%;
+  accent-color: #d4a017;
+  cursor: pointer;
+  height: 8px;
+}
+
+.tm-event-banner {
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(212, 160, 23, 0.11);
+  border-left: 3px solid var(--accent-gold);
+  font-size: 0.78rem;
+  color: #e2e8f0;
+  line-height: 1.4;
+}
+
+.tm-kpi-row {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.tm-kpi,
+.dna-kpi {
+  background: rgba(18, 24, 34, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 0.55rem 0.5rem;
+  text-align: center;
+}
+
+.tm-kpi-val,
+.dna-kpi-val {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.tm-kpi-lbl,
+.dna-kpi-lbl {
+  font-size: 0.69rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.tm-split-grid {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.tm-map-col,
+.tm-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.tm-col-hdr {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f6e09a;
+}
+
+.tm-mini-map {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 800 / 525;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(184, 134, 11, 0.26);
+  background: #0b1018;
+  flex-shrink: 0;
+}
+
+.tm-people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.tm-person-card {
+  width: 100%;
+  text-align: left;
+  padding: 0.48rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+  color: #f8fafc;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.14s, background-color 0.14s;
+}
+
+.tm-person-card:hover {
+  border-color: rgba(212, 160, 23, 0.55);
+  background: rgba(184, 134, 11, 0.13);
+}
+
+.tm-pc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.tm-pc-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-pc-sub {
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tm-pill {
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.tm-pill-born {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.tm-pill-died {
+  background: rgba(244, 114, 182, 0.2);
+  color: #fbcfe8;
+  border: 1px solid rgba(244, 114, 182, 0.35);
+}
+
+.tm-anc-tag {
+  color: #fde68a;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+/* 2. DNA & Kinship Genetics */
+.dna-section-card {
+  flex-shrink: 0;
+  padding: 0.8rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(18, 24, 34, 0.92);
+  border: 1px solid rgba(184, 134, 11, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.dna-sec-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dna-sec-head h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #f6e09a;
+}
+
+.dna-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.dna-pair-pickers {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dna-result-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.dna-lca-note {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.dna-f-banner {
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  line-height: 1.48;
+  padding: 0.6rem 0.75rem;
+  border-radius: 9px;
+  background: rgba(212, 160, 23, 0.11);
+  border-left: 3px solid var(--accent-gold);
+}
+
+.dna-f-banner code {
+  background: rgba(0, 0, 0, 0.35);
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: #fde68a;
+  font-size: 0.78rem;
+}
+
+.dna-inbred-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.35rem;
+}
+
+.dna-inbred-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.42rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.dna-inbred-chip:hover {
+  border-color: rgba(212, 160, 23, 0.55);
+  background: rgba(184, 134, 11, 0.14);
+}
+
+.dna-inbred-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.dna-inbred-name small {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.dna-inbred-val {
+  color: #f9a8d4;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.dna-contrib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.dna-contrib-row {
+  padding: 0.5rem 0.65rem;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.dna-contrib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.dna-contrib-val {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #34d399;
+  font-variant-numeric: tabular-nums;
+}
+
+.dna-contrib-val small {
+  font-weight: 600;
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.dna-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.dna-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d4a017, #34d399);
+}
+
+.dna-contrib-sub {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+/* 3. Printable Heritage Book Preview */
+.bk-toggles {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.9rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(18, 24, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.bk-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.bk-preview-sheet {
+  flex-shrink: 0;
+  background: #fdfcf8;
+  color: #1e293b;
+  border-radius: 12px;
+  padding: 1.25rem 1.4rem;
+  border: 1px solid rgba(184, 134, 11, 0.45);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-family: Georgia, 'Times New Roman', serif;
+  line-height: 1.5;
+}
+
+.bk-preview-sheet h1 {
+  font-size: 1.45rem;
+  color: #0f172a;
+  margin: 0.45rem 0;
+}
+
+.bk-preview-sheet h2 {
+  font-size: 1.15rem;
+  color: #854d0e;
+  border-bottom: 2px solid #d4af37;
+  padding-bottom: 3px;
+  margin: 1.25rem 0 0.6rem;
+}
+
+.bk-preview-sheet h3 {
+  font-size: 0.98rem;
+  color: #1e3a5f;
+  margin: 1rem 0 0.45rem;
+}
+
+.bk-cover {
+  text-align: center;
+  padding: 1.4rem 0.9rem;
+  border: 2px double #d4af37;
+  border-radius: 8px;
+  background: #fffdf5;
+  margin-bottom: 1rem;
+}
+
+.bk-crest {
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  color: #854d0e;
+  font-weight: 800;
+  font-family: sans-serif;
+}
+
+.bk-cover-sub {
+  font-size: 0.84rem;
+  color: #475569;
+  margin: 0.4rem auto;
+  max-width: 520px;
+}
+
+.bk-cover-meta {
+  font-size: 0.74rem;
+  color: #64748b;
+  font-family: sans-serif;
+  margin-top: 0.65rem;
+}
+
+.bk-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.55rem;
+  font-family: sans-serif;
+  text-align: center;
+}
+
+.bk-stats-strip strong {
+  display: block;
+  font-size: 0.92rem;
+  color: #0f172a;
+}
+
+.bk-stats-strip span {
+  font-size: 0.68rem;
+  color: #64748b;
+}
+
+.bk-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+  font-family: sans-serif;
+  margin-top: 0.35rem;
+}
+
+.bk-table th,
+.bk-table td {
+  border: 1px solid #cbd5e1;
+  padding: 0.32rem 0.48rem;
+  text-align: left;
+}
+
+.bk-table th {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.bk-bio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.bk-bio-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 0.55rem 0.65rem;
+  background: #fff;
+}
+
+.bk-bio-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  border-bottom: 1px solid #f1f5f9;
+  padding-bottom: 3px;
+}
+
+.bk-bio-place {
+  font-size: 0.72rem;
+  color: #475569;
+  margin-top: 3px;
+  font-family: sans-serif;
+}
+
+.bk-bio-text {
+  font-size: 0.76rem;
+  color: #334155;
+  margin: 0.35rem 0 0;
+}
+
+.bk-note {
+  font-size: 0.82rem;
+  color: #334155;
+  margin: 0.3rem 0 0.5rem;
+}
+
+.bk-article-item {
+  border-left: 3px solid #d4af37;
+  padding: 0.25rem 0.65rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.bk-article-item p {
+  margin: 0.2rem 0 0;
+  color: #475569;
+}
+
+.bk-loc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-family: sans-serif;
+  font-size: 0.76rem;
+}
+
+.bk-loc-chip {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+}
+
+/* 4. Family Quiz */
+.quiz-score-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.quiz-card,
+.quiz-finish-card {
+  flex-shrink: 0;
+  padding: 0.95rem 1rem;
+  border-radius: 14px;
+  background: rgba(18, 24, 34, 0.94);
+  border: 1px solid rgba(184, 134, 11, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.quiz-finish-card {
+  text-align: center;
+  align-items: center;
+  padding: 1.8rem 1rem;
+}
+
+.quiz-finish-medal {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--accent-gold);
+}
+
+.quiz-finish-score {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.quiz-finish-sub {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.quiz-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.quiz-img-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.quiz-portrait {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid rgba(212, 160, 23, 0.72);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.quiz-prompt {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.42;
+}
+
+.quiz-opts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.quiz-opt-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.68rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8fafc;
+  font-size: 0.86rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s, background-color 0.14s;
+}
+
+.quiz-opt-btn:hover:not(:disabled) {
+  border-color: rgba(212, 160, 23, 0.65);
+  background: rgba(184, 134, 11, 0.16);
+}
+
+.quiz-opt-btn.correct {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.22);
+  color: #ecfdf5;
+}
+
+.quiz-opt-btn.wrong {
+  border-color: #f43f5e;
+  background: rgba(244, 63, 94, 0.2);
+  color: #fff1f2;
+}
+
+.quiz-opt-btn.muted {
+  opacity: 0.5;
+}
+
+.quiz-opt-letter {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(212, 160, 23, 0.18);
+  color: #fde68a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.quiz-feedback {
+  padding: 0.75rem 0.85rem;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.quiz-feedback.ok {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.quiz-feedback.bad {
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(251, 113, 133, 0.42);
+}
+
+.quiz-fb-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.quiz-fb-fact {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.quiz-fb-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.2rem;
+}
+
+@media (max-width: 720px) {
+  .tm-kpi-row,
+  .dna-result-grid,
+  .bk-stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tm-split-grid,
+  .bk-bio-grid,
+  .quiz-opts-grid {
+    grid-template-columns: 1fr;
+  }
+  .dna-pair-pickers {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .dna-pair-pickers > span {
+    text-align: center;
+  }
+  .bk-preview-sheet {
+    padding: 0.85rem 0.75rem;
+  }
+}

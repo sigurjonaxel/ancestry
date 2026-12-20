@@ -2832,6 +2832,7 @@ function renderPedigreeCollapseHtml(pc) {
         <h4 class="pc-section-title">🧬 Ættfléttur &amp; Margfaldir forfeður</h4>
         <div class="pc-summary-pills">
           <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openPedigree2DModal({ mode: 'diamond' })">🕸️ Opna 2D kort</button>
+          <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openDnaGeneticsModal()">🧬 Erfðafræði &amp; cM</button>
           <span class="pc-pill">💍 ${pc.couples.length} skyld pör</span>
           <span class="pc-pill">🔁 ${pc.repeatedCount} margfaldir forfeður</span>
           <span class="pc-pill">🏛️ ${pc.uniqueAncestors} einstakir / ${pc.totalSlots} sæti</span>
@@ -4708,6 +4709,9 @@ async function loadRelCalcGraph(scope) {
       if (p.tree_id) ex.trees.add(p.tree_id);
       if (!ex.birth_year && p.birth_year) ex.birth_year = p.birth_year;
       if (!ex.death_year && p.death_year) ex.death_year = p.death_year;
+      if (!ex.birth_place && p.birth_place) ex.birth_place = p.birth_place;
+      if (!ex.death_place && p.death_place) ex.death_place = p.death_place;
+      if (!ex.avatar_url && p.avatar_url) ex.avatar_url = p.avatar_url;
       if (!ex.sex && p.sex) ex.sex = p.sex;
     }
   });
@@ -5187,7 +5191,10 @@ function computeAndRenderRelationship() {
       <div class="rel-calc-banner">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
           <div class="rel-calc-headline">🧬 ${escapeHtmlSafe(headline)}${areSpouses ? ' • 💍 Makar' : ''}</div>
-          <button type="button" class="pc-trace-btn" onclick="closeRelationshipCalcModal(); openPedigree2DModal({ mode: 'diamond', idA: '${escapeHtmlSafe(pA.id)}', idB: '${escapeHtmlSafe(pB.id)}' })">🕸️ Sjá 2D mynd</button>
+          <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+            <button type="button" class="pc-trace-btn" onclick="closeRelationshipCalcModal(); openDnaGeneticsModal('${escapeHtmlSafe(pA.id)}', '${escapeHtmlSafe(pB.id)}')">🧬 cM &amp; φ</button>
+            <button type="button" class="pc-trace-btn" onclick="closeRelationshipCalcModal(); openPedigree2DModal({ mode: 'diamond', idA: '${escapeHtmlSafe(pA.id)}', idB: '${escapeHtmlSafe(pB.id)}' })">🕸️ Sjá 2D mynd</button>
+          </div>
         </div>
         <div class="rel-calc-sub">${minimalLCAs.length > 1 ? `Fann ${minimalLCAs.length} sameiginlega forfeður/ættleiðir í grunni.` : 'Blóðskyldleiki staðfestur í gegnum beinan forföður.'}</div>
       </div>

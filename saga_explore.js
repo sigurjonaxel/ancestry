@@ -297,6 +297,17 @@
     return null;
   }
 
+  // Expose shared Iceland geocoder & map primitives for Saga Studio (Time Machine, Book, Quiz)
+  window.__sagaGeo = {
+    geocodePlace,
+    projectIceland,
+    buildPolyPath,
+    ICELAND_OUTLINE_PTS,
+    GLACIERS,
+    showModalDialog,
+    closeModalDialog
+  };
+
   async function ensureMapGraph(treeId) {
     if (mapState.graphCache[treeId]) return mapState.graphCache[treeId];
     const res = await fetch(`/api/tree_graph?tree_id=${encodeURIComponent(treeId)}`);

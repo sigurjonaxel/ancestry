@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261220g">
+  <link rel="stylesheet" href="index.css?v=20261220h">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -141,6 +141,22 @@
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openPedigree2DModal();">
             <i data-lucide="network" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>🕸️ 2D Ættfléttukort</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openTimeMachineModal();">
+            <i data-lucide="history" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>🕰️ Tímavél ættarinnar</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openDnaGeneticsModal();">
+            <i data-lucide="dna" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>🧬 Erfðafræði &amp; cM</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openHeritageBookModal();">
+            <i data-lucide="book-open" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>📖 Ættarsögubók (PDF)</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openFamilyQuizModal();">
+            <i data-lucide="trophy" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>🎯 Ættfræðileikur</span>
           </button>
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openNotableArticlesModal();">
             <i data-lucide="newspaper" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
@@ -488,9 +504,10 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261220b"></script>
-  <script src="app.js?v=20261220g"></script>
-  <script src="saga_explore.js?v=20261220e"></script>
+  <script src="static_client.js?v=20261220c"></script>
+  <script src="app.js?v=20261220h"></script>
+  <script src="saga_explore.js?v=20261220f"></script>
+  <script src="saga_studio.js?v=20261220b"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
@@ -1166,6 +1183,54 @@
       <div id="p2d-canvas" class="p2d-canvas"></div>
       <div id="p2d-node-card" class="p2d-node-card" style="display:none;"></div>
     </div>
+  </dialog>
+
+  <!-- Native Dialog: 5. 🕰️ Tímavél ættarinnar (Time Machine) -->
+  <dialog class="saga-dialog explore-dialog studio-dialog" id="dialog-time-machine" closedby="any" aria-labelledby="dialog-tm-title">
+    <div class="saga-dialog-header">
+      <div>
+        <h3 id="dialog-tm-title" style="margin:0;">🕰️ Tímavél ættarinnar</h3>
+        <div id="tm-subtitle" class="explore-header-sub">Hverjir voru á lífi, hversu gamlir og hvar á landinu?</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeTimeMachineModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div id="tm-body" class="explore-dialog-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: 6. 🧬 Erfðafræðilegt framlag & cM/F -->
+  <dialog class="saga-dialog explore-dialog studio-dialog" id="dialog-dna-genetics" closedby="any" aria-labelledby="dialog-dna-title">
+    <div class="saga-dialog-header">
+      <div>
+        <h3 id="dialog-dna-title" style="margin:0;">🧬 Erfðafræði, Skyldleikastuðull (F) &amp; cM</h3>
+        <div id="dna-subtitle" class="explore-header-sub">Nákvæmur margleiða reikningur á arfgengi og væntri DNA-deilingu</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeDnaGeneticsModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div id="dna-body" class="explore-dialog-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: 7. 📖 Prentanleg ættarsögubók -->
+  <dialog class="saga-dialog explore-dialog studio-dialog" id="dialog-heritage-book" closedby="any" aria-labelledby="dialog-book-title">
+    <div class="saga-dialog-header">
+      <div>
+        <h3 id="dialog-book-title" style="margin:0;">📖 Prentanleg ættarsögubók (PDF)</h3>
+        <div id="book-subtitle" class="explore-header-sub">Búðu til fallega bók til prentunar eða deilingar í fjölskyldunni</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeHeritageBookModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div id="book-body" class="explore-dialog-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: 8. 🎯 Ættfræðispurningakeppni (Quiz) -->
+  <dialog class="saga-dialog explore-dialog studio-dialog" id="dialog-family-quiz" closedby="any" aria-labelledby="dialog-quiz-title">
+    <div class="saga-dialog-header">
+      <div>
+        <h3 id="dialog-quiz-title" style="margin:0;">🎯 Ættfræðispurningakeppni</h3>
+        <div id="quiz-subtitle" class="explore-header-sub">Skemmtilegur spurningaleikur úr ykkar raunverulegu ættartrjám</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeFamilyQuizModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div id="quiz-body" class="explore-dialog-body"></div>
   </dialog>
 
 </body>

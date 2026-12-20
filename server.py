@@ -287,14 +287,14 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             cur = conn.cursor()
             if tree_id == 'all':
                 people = [dict(r) for r in cur.execute(
-                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date, birth_place, death_place FROM people"
+                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date, birth_place, death_place, avatar_url FROM people"
                 ).fetchall()]
                 relations = [dict(r) for r in cur.execute(
                     "SELECT tree_id, person_id, related_id, relation_type FROM relations"
                 ).fetchall()]
             else:
                 people = [dict(r) for r in cur.execute(
-                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date, birth_place, death_place FROM people WHERE tree_id = ?",
+                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date, birth_place, death_place, avatar_url FROM people WHERE tree_id = ?",
                     (tree_id,)
                 ).fetchall()]
                 relations = [dict(r) for r in cur.execute(
