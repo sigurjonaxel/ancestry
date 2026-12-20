@@ -264,7 +264,13 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
                 JOIN people p ON p.id = s.person_id
                 WHERE (p.tree_id = ? OR ? = '')
                   AND s.title NOT LIKE 'Samantekt Tóta%'
-                  AND (s.title LIKE '📄 Skjöl Tóta%' OR s.title LIKE '%Tímarit%' OR s.title LIKE '%Mbl%' OR s.title LIKE '%DV%' OR s.title LIKE '%Samvinnan%' OR s.title LIKE '%Réttur%' OR s.title LIKE '%Sjómannadagsblaðið%' OR s.title LIKE '%Fréttablaðið%')
+                  AND s.title NOT LIKE 'Íslendingabók%'
+                  AND s.title NOT LIKE '%Þjóðskrá%'
+                  AND s.title NOT LIKE '%FamilySearch%'
+                  AND s.title NOT LIKE '%Geni.com%'
+                  AND s.title NOT LIKE '%geneanet%'
+                  AND (s.title LIKE '📄 Skjöl Tóta%' OR length(trim(COALESCE(s.snippet, ''))) >= 24)
+                  AND (s.title LIKE '📄 Skjöl Tóta%' OR s.title LIKE '%Tímarit%' OR s.title LIKE '%Mbl%' OR s.title LIKE '%Morgunblaðið%' OR s.title LIKE '%DV%' OR s.title LIKE '%Dagblaðið%' OR s.title LIKE '%Tíminn%' OR s.title LIKE '%Alþýðublaðið%' OR s.title LIKE '%Samvinnan%' OR s.title LIKE '%Réttur%' OR s.title LIKE '%Sjómannadagsblaðið%' OR s.title LIKE '%Fréttablaðið%' OR s.title LIKE '%Skemman%' OR s.title LIKE '%Heimaslóð%' OR s.title LIKE '%Ísmús%' OR s.title LIKE '%Goðasteinn%' OR (s.link IS NOT NULL AND trim(s.link) != ''))
                 ORDER BY CASE WHEN s.title LIKE '📄 Skjöl Tóta%' THEN 0 ELSE 1 END, p.birth_year ASC, s.id ASC
             """, (tree_id, tree_id))
             rows = [dict(r) for r in cursor.fetchall()]

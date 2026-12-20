@@ -1229,14 +1229,20 @@ window.fetch = async function(resource, init) {
         const treePeople = (data.people || []).filter(p => p.tree_id === treeId);
         const personMap = new Map(treePeople.map(p => [p.id, p]));
         
+        const DRY_SOURCE_RE = /^(?:samantekt tóta|íslendingabók|þjóðskrá|manntal|kirkjub|familysearch|ancestors familysearch|geni\.com|myheritage|ancestry|myndasetur|ættarmót 2024|find a grave|vefheimild \((?:geneanet|geni|familysearch|myheritage|ancestry|islendingabok))/i;
         const articles = [];
         (data.sources || []).forEach(s => {
           const p = personMap.get(s.person_id);
           if (p) {
-            const title = s.title || '';
-            // Skip short per-person stub citations ('Samantekt Tóta — ...') so 📰 Greinar highlights the 12 curated '📄 Skjöl Tóta' PDF stories + press articles
-            if (title.startsWith('Samantekt Tóta')) return;
-            if (title.startsWith('📄 Skjöl Tóta') || title.includes('Tímarit') || title.includes('Mbl') || title.includes('DV') || title.includes('Samvinnan') || title.includes('Réttur') || title.includes('Sjómannadagsblaðið') || title.includes('Fréttablaðið') || s.link) {
+            const title = String(s.title || '').trim();
+            const snippet = String(s.snippet || '').trim();
+            const isTotiPdf = title.startsWith('📄 Skjöl Tóta');
+            if (!isTotiPdf) {
+              if (DRY_SOURCE_RE.test(title)) return;
+              if (/þjóðskrá|geneanet\.org|familysearch\.org|geni\.com|myheritage/i.test(title)) return;
+              if (snippet.length < 24) return;
+            }
+            if (isTotiPdf || title.includes('Tímarit') || title.includes('Mbl') || title.includes('Morgunblaðið') || title.includes('DV') || title.includes('Dagblaðið') || title.includes('Tíminn') || title.includes('Alþýðublaðið') || title.includes('Samvinnan') || title.includes('Réttur') || title.includes('Sjómannadagsblaðið') || title.includes('Fréttablaðið') || title.includes('Skemman') || title.includes('Heimaslóð') || title.includes('Ísmús') || title.includes('Goðasteinn') || s.link) {
               articles.push({
                 id: s.id,
                 person_id: s.person_id,
@@ -1247,7 +1253,7 @@ window.fetch = async function(resource, init) {
                 snippet: s.snippet,
                 link: s.link,
                 image_url: s.image_url,
-                is_pdf: title.startsWith('📄 Skjöl Tóta') || String(s.link || '').includes('drive.google.com')
+                is_pdf: isTotiPdf || String(s.link || '').includes('drive.google.com')
               });
             }
           }
