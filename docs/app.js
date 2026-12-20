@@ -2172,88 +2172,429 @@ window.uploadPhoneScreenshot = uploadPhoneScreenshot;
 
 
 let _notableArticlesCache = [];
-let _notableArticlesFilter = 'all';
+let _notableArticlesGraph = null;
+let _notableDistMap = new Map();
+const _notableState = {
+  treeId: 'sigurjon',
+  refId: 'I212097023483',
+  typeFilter: 'all', // 'all' | 'pdf' | 'press'
+  maxGen: 'all',     // 'all' | '2' | '4' | '6' | '8' | 'direct'
+  sortBy: 'dist_asc', // 'dist_asc' | 'dist_desc' | 'oldest' | 'newest' | 'name'
+  query: ''
+};
 
-function renderNotableArticlesFiltered() {
-  const listEl = document.getElementById('notable-articles-list');
-  if (!listEl) return;
+function computeTreeDistanceMap(refId, graphPeople, graphRelations) {
+  const distMap = new Map();
+  if (!refId || !Array.isArray(graphPeople)) return distMap;
+
+  const peopleMap = new Map();
+  const parentsMap = new Map();
+  const childrenMap = new Map();
+  const spousesMap = new Map();
+  const adjMap = new Map();
+
+  graphPeople.forEach(p => {
+    peopleMap.set(p.id, p);
+    parentsMap.set(p.id, new Set());
+    childrenMap.set(p.id, new Set());
+    spousesMap.set(p.id, new Set());
+    adjMap.set(p.id, []);
+  });
+
+  (graphRelations || []).forEach(r => {
+    const a = r.person_id, b = r.related_id, t = r.relation_type;
+    if (!a || !b || a === b || !peopleMap.has(a) || !peopleMap.has(b)) return;
+    if (t === 'father' || t === 'mother') {
+      parentsMap.get(a).add(b);
+      childrenMap.get(b).add(a);
+    } else if (t === 'child') {
+      childrenMap.get(a).add(b);
+      parentsMap.get(b).add(a);
+    } else if (t === 'spouse') {
+      spousesMap.get(a).add(b);
+      spousesMap.get(b).add(a);
+    }
+    adjMap.get(a).push(b);
+    adjMap.get(b).push(a);
+  });
+
+  if (!peopleMap.has(refId)) return distMap;
+
+  const isFem = (pid) => String(peopleMap.get(pid)?.sex || '').toUpperCase() === 'F';
+  const ancLabel = (g, pid) => {
+    const f = isFem(pid);
+    if (g === 1) return f ? 'Móðir (1. liður)' : 'Faðir (1. liður)';
+    if (g === 2) return f ? 'Amma (2. liður)' : 'Afi (2. liður)';
+    if (g === 3) return f ? 'Langamma (3. liður)' : 'Langafi (3. liður)';
+    if (g === 4) return f ? 'Langalangamma (4. liður)' : 'Langalangafi (4. liður)';
+    return `${g}. liður (bein framætt)`;
+  };
+  const descLabel = (g, pid) => {
+    const f = isFem(pid);
+    if (g === 1) return f ? 'Dóttir (1. liður)' : 'Sonur (1. liður)';
+    if (g === 2) return 'Barnabarn (2. liður)';
+    if (g === 3) return 'Langafabarn (3. liður)';
+    return `Afkomandi (${g}. liður)`;
+  };
+
+  // 0) Self
+  distMap.set(refId, { dist: 0, tie: 0, isDirect: true, isDirectAnc: true, label: 'Sjálf/ur (0. liður)', tone: 'self' });
+
+  // 1) Direct ancestors via BFS upward
+  const ancDepth = new Map([[refId, 0]]);
+  const qAnc = [refId];
+  while (qAnc.length) {
+    const cur = qAnc.shift();
+    const d = ancDepth.get(cur);
+    if (d >= 16) continue;
+    for (const par of (parentsMap.get(cur) || [])) {
+      if (!ancDepth.has(par)) {
+        ancDepth.set(par, d + 1);
+        distMap.set(par, { dist: d + 1, tie: 0, isDirect: true, isDirectAnc: true, label: ancLabel(d + 1, par), tone: 'direct' });
+        qAnc.push(par);
+      }
+    }
+  }
+
+  // 2) Direct descendants via BFS downward
+  const descDepth = new Map([[refId, 0]]);
+  const qDesc = [refId];
+  while (qDesc.length) {
+    const cur = qDesc.shift();
+    const d = descDepth.get(cur);
+    if (d >= 10) continue;
+    for (const ch of (childrenMap.get(cur) || [])) {
+      if (!descDepth.has(ch)) {
+        descDepth.set(ch, d + 1);
+        if (!distMap.has(ch) || d + 1 < distMap.get(ch).dist) {
+          distMap.set(ch, { dist: d + 1, tie: 0.1, isDirect: true, isDirectAnc: false, label: descLabel(d + 1, ch), tone: 'direct' });
+        }
+        qDesc.push(ch);
+      }
+    }
+  }
+
+  // 3) Direct spouse of refId
+  for (const sp of (spousesMap.get(refId) || [])) {
+    if (!distMap.has(sp)) {
+      distMap.set(sp, { dist: 1, tie: 0.2, isDirect: false, isDirectAnc: false, label: '💍 Maki (1. liður)', tone: 'spouse' });
+    }
+  }
+
+  // 4) Blood collaterals: descend from every ancestor of refId
+  const collateralBest = new Map();
+  for (const [ancId, dRef] of ancDepth.entries()) {
+    if (dRef === 0) continue;
+    const seenDown = new Map([[ancId, 0]]);
+    const qD = [ancId];
+    while (qD.length) {
+      const cur = qD.shift();
+      const dSub = seenDown.get(cur);
+      if (dSub >= 8) continue;
+      for (const ch of (childrenMap.get(cur) || [])) {
+        if (!seenDown.has(ch)) {
+          const nd = dSub + 1;
+          seenDown.set(ch, nd);
+          const genDist = Math.max(dRef, nd);
+          const score = genDist * 100 + (dRef + nd);
+          const prev = collateralBest.get(ch);
+          if (!prev || score < prev.score) {
+            collateralBest.set(ch, { dRef, dSub: nd, genDist, score });
+          }
+          qD.push(ch);
+        }
+      }
+    }
+  }
+
+  for (const [pid, info] of collateralBest.entries()) {
+    if (distMap.has(pid) && distMap.get(pid).dist <= info.genDist) continue;
+    const { dRef, dSub, genDist } = info;
+    let lbl = `${genDist}. liður (${dRef}↔${dSub})`;
+    if (dRef === 1 && dSub === 1) lbl = 'Systkini (1. liður)';
+    else if (dRef === 2 && dSub === 1) lbl = isFem(pid) ? 'Frænka / systir foreldris (2. liður)' : 'Frændi / bróðir foreldris (2. liður)';
+    else if (dRef === 1 && dSub === 2) lbl = 'Systkinabarn / frændbarn (2. liður)';
+    else if (dRef === 2 && dSub === 2) lbl = 'Systkinabarn (2. liður)';
+    else if (dRef === 3 && dSub === 3) lbl = 'Þremenningur (3. liður)';
+    else if (dRef === 4 && dSub === 4) lbl = 'Fjórmenningur (4. liður)';
+    else if (dRef === 3 && dSub === 1) lbl = isFem(pid) ? 'Systir afa/ömmu (3. liður)' : 'Bróðir afa/ömmu (3. liður)';
+    else if (dRef === 4 && dSub === 1) lbl = isFem(pid) ? 'Systir langafa/langömmu (4. liður)' : 'Bróðir langafa/langömmu (4. liður)';
+    distMap.set(pid, { dist: genDist, tie: 0.3 + (dRef + dSub) * 0.01, isDirect: false, isDirectAnc: false, label: lbl, tone: 'blood' });
+  }
+
+  // 5) Married-in spouses of blood relatives (placed right beside their partner at dist + 0.5)
+  const snapshotEntries = Array.from(distMap.entries());
+  for (const [pid, info] of snapshotEntries) {
+    for (const sp of (spousesMap.get(pid) || [])) {
+      if (!distMap.has(sp)) {
+        const dSp = info.dist;
+        distMap.set(sp, {
+          dist: dSp,
+          tie: 0.65,
+          isDirect: false,
+          isDirectAnc: false,
+          label: `💍 Maki ættingja (${dSp}. liður)`,
+          tone: 'spouse'
+        });
+      }
+    }
+  }
+
+  // 6) Fallback undirected shortest path for any remaining connected people
+  const bfsDist = new Map([[refId, 0]]);
+  const qAll = [refId];
+  while (qAll.length) {
+    const cur = qAll.shift();
+    const d = bfsDist.get(cur);
+    if (d >= 18) continue;
+    for (const nb of (adjMap.get(cur) || [])) {
+      if (!bfsDist.has(nb)) {
+        bfsDist.set(nb, d + 1);
+        if (!distMap.has(nb)) {
+          distMap.set(nb, { dist: d + 1, tie: 0.9, isDirect: false, isDirectAnc: false, label: `Tengsl (${d + 1} skref)`, tone: 'other' });
+        }
+        qAll.push(nb);
+      }
+    }
+  }
+
+  return distMap;
+}
+
+function renderNotableArticlesControls() {
+  const ctrlEl = document.getElementById('notable-articles-controls');
+  if (!ctrlEl) return;
+
   const all = _notableArticlesCache || [];
   const pdfCount = all.filter(a => a.is_pdf || String(a.title || '').startsWith('📄 Skjöl Tóta') || String(a.link || '').includes('drive.google.com')).length;
   const pressCount = all.length - pdfCount;
-  const filtered = all.filter(a => {
-    const isPdf = a.is_pdf || String(a.title || '').startsWith('📄 Skjöl Tóta') || String(a.link || '').includes('drive.google.com');
-    if (_notableArticlesFilter === 'pdf') return isPdf;
-    if (_notableArticlesFilter === 'press') return !isPdf;
+  const rootId = _notableState.treeId === 'loa' ? 'I272771958737' : 'I212097023483';
+  const rootShort = _notableState.treeId === 'loa' ? 'Lóa' : 'Sigurjón';
+  const curSelId = state.selectedPersonId || '';
+  const curSelP = (state.people || []).find(p => p.id === curSelId);
+
+  // Build dropdown of people in active tree (root first, then selected person, then people sorted by dist/name)
+  const gPeople = (_notableArticlesGraph && _notableArticlesGraph.people) ? _notableArticlesGraph.people : (state.people || []);
+  const sortedOpts = gPeople.slice().sort((a, b) => {
+    if (a.id === rootId) return -1;
+    if (b.id === rootId) return 1;
+    const da = _notableDistMap.get(a.id)?.dist ?? 99;
+    const db = _notableDistMap.get(b.id)?.dist ?? 99;
+    if (da !== db) return da - db;
+    return (a.name || '').localeCompare(b.name || '', 'is');
+  });
+
+  const optHtml = sortedOpts.map(p => {
+    const yr = p.birth_year ? ` (${p.birth_year})` : '';
+    const star = p.id === rootId ? '⭐ ' : '';
+    return `<option value="${escapeHtmlSafe(p.id)}"${p.id === _notableState.refId ? ' selected' : ''}>${star}${escapeHtmlSafe(p.name || '')}${escapeHtmlSafe(yr)}</option>`;
+  }).join('');
+
+  ctrlEl.innerHTML = `
+    <div class="greinar-ctrl-row">
+      <div class="greinar-search-wrap">
+        <input type="search" id="greinar-search-input" class="greinar-input" placeholder="🔍 Leita að nafni, stað eða efni…" value="${escapeHtmlSafe(_notableState.query)}" oninput="setNotableArticlesQuery(this.value)">
+      </div>
+      <div class="greinar-ref-wrap">
+        <label for="greinar-ref-select" class="greinar-lbl">🎯 Miðað við:</label>
+        <select id="greinar-ref-select" class="greinar-select" onchange="setNotableArticlesRef(this.value)">${optHtml}</select>
+        ${_notableState.refId !== rootId ? `<button type="button" class="greinar-mini-btn" onclick="setNotableArticlesRef('${rootId}')" title="Miða við ${rootShort}">⭐ ${rootShort}</button>` : ''}
+        ${curSelP && curSelId !== _notableState.refId ? `<button type="button" class="greinar-mini-btn" onclick="setNotableArticlesRef('${escapeHtmlSafe(curSelId)}')" title="Miða við opna spjaldið">👤 ${escapeHtmlSafe((curSelP.name || '').split(' ')[0])}</button>` : ''}
+      </div>
+    </div>
+    <div class="greinar-ctrl-row">
+      <div class="greinar-pill-group">
+        <span class="greinar-lbl">📏 Ættliðir:</span>
+        ${[
+          ['all', 'Allt'],
+          ['2', '≤ 2'],
+          ['4', '≤ 4'],
+          ['6', '≤ 6'],
+          ['8', '≤ 8'],
+          ['direct', '🏛️ Bein framætt']
+        ].map(([val, lbl]) => `<button type="button" class="qs-tree-pill ${_notableState.maxGen === val ? 'active' : ''}" onclick="setNotableArticlesMaxGen('${val}')">${lbl}</button>`).join('')}
+      </div>
+      ${pdfCount > 0 ? `
+        <div class="greinar-pill-group">
+          <button type="button" class="qs-tree-pill ${_notableState.typeFilter === 'all' ? 'active' : ''}" onclick="setNotableArticlesFilter('all')">Allt (${all.length})</button>
+          <button type="button" class="qs-tree-pill ${_notableState.typeFilter === 'pdf' ? 'active' : ''}" onclick="setNotableArticlesFilter('pdf')">📄 PDF (${pdfCount})</button>
+          <button type="button" class="qs-tree-pill ${_notableState.typeFilter === 'press' ? 'active' : ''}" onclick="setNotableArticlesFilter('press')">📰 Blöð (${pressCount})</button>
+        </div>
+      ` : ''}
+      <div class="greinar-sort-wrap">
+        <label for="greinar-sort-select" class="greinar-lbl">⇅</label>
+        <select id="greinar-sort-select" class="greinar-select" style="min-width:140px;" onchange="setNotableArticlesSort(this.value)">
+          <option value="dist_asc"${_notableState.sortBy === 'dist_asc' ? ' selected' : ''}>Næst (fæstir liðir)</option>
+          <option value="dist_desc"${_notableState.sortBy === 'dist_desc' ? ' selected' : ''}>Fjærst fyrst</option>
+          <option value="oldest"${_notableState.sortBy === 'oldest' ? ' selected' : ''}>Elst fyrst (ár)</option>
+          <option value="newest"${_notableState.sortBy === 'newest' ? ' selected' : ''}>Nýjast fyrst (ár)</option>
+          <option value="name"${_notableState.sortBy === 'name' ? ' selected' : ''}>Stafrófsröð</option>
+        </select>
+      </div>
+    </div>
+  `;
+}
+
+function renderNotableArticlesListOnly() {
+  const listEl = document.getElementById('notable-articles-list');
+  if (!listEl) return;
+  const all = _notableArticlesCache || [];
+  const foldQ = typeof normalizeSearchFold === 'function'
+    ? normalizeSearchFold(_notableState.query || '')
+    : String(_notableState.query || '').toLowerCase().trim();
+
+  const enriched = all.map(a => {
+    const dInfo = _notableDistMap.get(a.person_id) || { dist: 99, tie: 1, isDirect: false, isDirectAnc: false, label: 'Ótengt', tone: 'other' };
+    const isPdf = Boolean(a.is_pdf || String(a.title || '').startsWith('📄 Skjöl Tóta') || String(a.link || '').includes('drive.google.com'));
+    return { ...a, _d: dInfo, _isPdf: isPdf };
+  });
+
+  const filtered = enriched.filter(a => {
+    if (_notableState.typeFilter === 'pdf' && !a._isPdf) return false;
+    if (_notableState.typeFilter === 'press' && a._isPdf) return false;
+    if (_notableState.maxGen === 'direct') {
+      if (!a._d.isDirectAnc) return false;
+    } else if (_notableState.maxGen !== 'all') {
+      const cap = Number(_notableState.maxGen);
+      if (a._d.dist > cap) return false;
+    }
+    if (foldQ) {
+      const hay = typeof normalizeSearchFold === 'function'
+        ? normalizeSearchFold(`${a.name || ''} ${a.title || ''} ${a.snippet || ''} ${a._d.label || ''}`)
+        : `${a.name || ''} ${a.title || ''} ${a.snippet || ''}`.toLowerCase();
+      if (!hay.includes(foldQ)) return false;
+    }
     return true;
   });
 
-  const filterBar = pdfCount > 0 ? `
-    <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.85rem;">
-      <button type="button" class="qs-tree-pill ${_notableArticlesFilter === 'all' ? 'active' : ''}" onclick="setNotableArticlesFilter('all')">Allt (${all.length})</button>
-      <button type="button" class="qs-tree-pill ${_notableArticlesFilter === 'pdf' ? 'active' : ''}" onclick="setNotableArticlesFilter('pdf')">📄 Skjöl Tóta — PDF (${pdfCount})</button>
-      <button type="button" class="qs-tree-pill ${_notableArticlesFilter === 'press' ? 'active' : ''}" onclick="setNotableArticlesFilter('press')">📰 Blaðagreinar (${pressCount})</button>
-    </div>
-  ` : '';
+  filtered.sort((a, b) => {
+    if (_notableState.sortBy === 'dist_asc') {
+      if (a._d.dist !== b._d.dist) return a._d.dist - b._d.dist;
+      if (a._d.tie !== b._d.tie) return a._d.tie - b._d.tie;
+      if (a._isPdf !== b._isPdf) return b._isPdf ? 1 : -1;
+      return (Number(b.birth_year) || 0) - (Number(a.birth_year) || 0);
+    }
+    if (_notableState.sortBy === 'dist_desc') {
+      if (a._d.dist !== b._d.dist) return b._d.dist - a._d.dist;
+      return (Number(a.birth_year) || 9999) - (Number(b.birth_year) || 9999);
+    }
+    if (_notableState.sortBy === 'oldest') {
+      return (Number(a.birth_year) || 9999) - (Number(b.birth_year) || 9999);
+    }
+    if (_notableState.sortBy === 'newest') {
+      return (Number(b.birth_year) || 0) - (Number(a.birth_year) || 0);
+    }
+    return (a.name || '').localeCompare(b.name || '', 'is');
+  });
+
+  const refP = ((_notableArticlesGraph && _notableArticlesGraph.people) || state.people || []).find(p => p.id === _notableState.refId);
+  const statusLine = `<div class="greinar-status-line">Sýni <strong>${filtered.length}</strong> af ${all.length} greinum — raðað miðað við <strong>${escapeHtmlSafe(refP ? refP.name : '')}</strong></div>`;
 
   const cardsHtml = filtered.map(a => {
-    const datesStr = `(f. ${a.birth_year || '?'}${a.death_year ? ` - d. ${a.death_year}` : ''})`;
+    const datesStr = `(f. ${a.birth_year || '?'}${a.death_year ? ` – d. ${a.death_year}` : ''})`;
     const isDrive = String(a.link || '').includes('drive.google.com');
     const isTimarit = String(a.link || '').includes('timarit.is');
     const linkLabel = isDrive ? '📄 Opna upprunalegt PDF' : (isTimarit ? 'Opna á Tímarit.is' : 'Opna heimild');
-    const isPdf = a.is_pdf || isDrive || String(a.title || '').startsWith('📄 Skjöl Tóta');
-    const borderTint = isPdf ? 'rgba(212, 175, 55, 0.35)' : 'var(--border-color)';
-    const bgTint = isPdf ? 'rgba(212, 175, 55, 0.05)' : 'rgba(255,255,255,0.03)';
+    const borderTint = a._isPdf ? 'rgba(212, 175, 55, 0.35)' : 'var(--border-color)';
+    const bgTint = a._isPdf ? 'rgba(212, 175, 55, 0.05)' : 'rgba(255,255,255,0.03)';
+    const dCls = a._d.dist <= 2 ? 'greinar-dist-close' : (a._d.dist <= 4 ? 'greinar-dist-mid' : (a._d.dist <= 8 ? 'greinar-dist-far' : 'greinar-dist-deep'));
     return `
-      <div style="background: ${bgTint}; border: 1px solid ${borderTint}; border-radius: 8px; padding: 1rem; transition: border-color 0.2s;" onmouseover="this.style.borderColor='var(--accent-gold)'" onmouseout="this.style.borderColor='${borderTint}'">
+      <div class="greinar-card" style="background: ${bgTint}; border: 1px solid ${borderTint}; border-radius: 8px; padding: 0.9rem 1rem; transition: border-color 0.2s;" onmouseover="this.style.borderColor='var(--accent-gold)'" onmouseout="this.style.borderColor='${borderTint}'">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.4rem;">
           <div>
-            <span style="font-weight: 700; font-size: 1rem; color: #fff; cursor: pointer;" onclick="closeNotableArticlesModal(); selectPerson('${escapeHtmlSafe(a.person_id)}')" title="Opna spjald einstaklings">
-              👤 ${escapeHtmlSafe(a.name)} <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: normal;">${escapeHtmlSafe(datesStr)}</span>
-            </span>
-            <div style="font-weight: 600; font-size: 0.88rem; color: var(--accent-gold); margin-top: 0.2rem;">
-              ${isPdf ? '' : '📖 '}${escapeHtmlSafe(a.title)}
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem;">
+              <span style="font-weight: 700; font-size: 0.98rem; color: #fff; cursor: pointer;" onclick="closeNotableArticlesModal(); selectPerson('${escapeHtmlSafe(a.person_id)}')" title="Opna spjald einstaklings">
+                👤 ${escapeHtmlSafe(a.name)} <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: normal;">${escapeHtmlSafe(datesStr)}</span>
+              </span>
+              <span class="greinar-dist-pill ${dCls}">📍 ${escapeHtmlSafe(a._d.label)}</span>
+            </div>
+            <div style="font-weight: 600; font-size: 0.87rem; color: var(--accent-gold); margin-top: 0.25rem;">
+              ${a._isPdf ? '' : '📖 '}${escapeHtmlSafe(a.title)}
             </div>
           </div>
           ${a.link ? `<a href="${escapeHtmlSafe(a.link)}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size: 0.72rem; padding: 0.22rem 0.55rem; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">${linkLabel} <i data-lucide="external-link" style="width: 12px; height: 12px;"></i></a>` : ''}
         </div>
-        <div style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin-top: 0.4rem; background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: 6px;">
+        <div style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin-top: 0.35rem; background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: 6px;">
           „${escapeHtmlSafe(a.snippet || '')}“
         </div>
       </div>
     `;
   }).join('');
 
-  listEl.innerHTML = filterBar + (cardsHtml || '<div style="text-align:center; padding:1.5rem; color:var(--text-muted);">Engar greinar í þessum flokki.</div>');
+  listEl.innerHTML = statusLine + (cardsHtml || '<div style="text-align:center; padding:1.5rem; color:var(--text-muted);">Engar greinar passa við síuna. Prófaðu að auka hámarksfjölda ættliða eða hreinsa leit.</div>');
   try { if (window.lucide) lucide.createIcons(); } catch (e) {}
 }
 
 window.setNotableArticlesFilter = function(f) {
-  _notableArticlesFilter = f || 'all';
-  renderNotableArticlesFiltered();
+  _notableState.typeFilter = f || 'all';
+  renderNotableArticlesControls();
+  renderNotableArticlesListOnly();
+};
+
+window.setNotableArticlesMaxGen = function(mg) {
+  _notableState.maxGen = mg || 'all';
+  renderNotableArticlesControls();
+  renderNotableArticlesListOnly();
+};
+
+window.setNotableArticlesSort = function(s) {
+  _notableState.sortBy = s || 'dist_asc';
+  renderNotableArticlesListOnly();
+};
+
+window.setNotableArticlesQuery = function(q) {
+  _notableState.query = q || '';
+  renderNotableArticlesListOnly();
+};
+
+window.setNotableArticlesRef = function(refId) {
+  _notableState.refId = refId;
+  if (_notableArticlesGraph) {
+    _notableDistMap = computeTreeDistanceMap(refId, _notableArticlesGraph.people, _notableArticlesGraph.relations);
+  }
+  renderNotableArticlesControls();
+  renderNotableArticlesListOnly();
 };
 
 window.openNotableArticlesModal = async function() {
   const modal = document.getElementById('modal-notable-articles');
   const listEl = document.getElementById('notable-articles-list');
+  const ctrlEl = document.getElementById('notable-articles-controls');
   if (!modal || !listEl) return;
   
   const currentTree = getActiveTreeId();
   const activeTreeName = (currentTree === 'loa' ? 'Lóutré' : 'Sigurjónstré');
+  const defaultRootId = currentTree === 'loa' ? 'I272771958737' : 'I212097023483';
   modal.style.display = 'flex';
-  listEl.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Sæki greinar fyrir ${activeTreeName}...</div>`;
+  if (ctrlEl) ctrlEl.innerHTML = '';
+  listEl.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Sæki greinar og reikna ættliði fyrir ${activeTreeName}...</div>`;
   
   try {
-    const res = await fetch(`/api/notable_articles?tree_id=${currentTree}`);
-    const data = await res.json();
+    const [artRes, graphRes] = await Promise.all([
+      fetch(`/api/notable_articles?tree_id=${currentTree}`),
+      fetch(`/api/tree_graph?tree_id=${currentTree}`)
+    ]);
+    const data = await artRes.json();
+    const graph = await graphRes.json();
     const articles = data.articles || [];
     
     if (articles.length === 0) {
       listEl.innerHTML = `<div style="text-align:center; padding: 2rem; color: var(--text-muted);">Engar sögulegar greinar skráðar í ${activeTreeName} ennþá.</div>`;
       return;
     }
+
     _notableArticlesCache = articles;
-    _notableArticlesFilter = 'all';
-    renderNotableArticlesFiltered();
+    _notableArticlesGraph = graph;
+    _notableState.treeId = currentTree;
+    _notableState.refId = defaultRootId;
+    _notableState.typeFilter = 'all';
+    _notableState.maxGen = 'all';
+    _notableState.sortBy = 'dist_asc';
+    _notableState.query = '';
+    _notableDistMap = computeTreeDistanceMap(defaultRootId, graph.people || [], graph.relations || []);
+
+    renderNotableArticlesControls();
+    renderNotableArticlesListOnly();
   } catch(err) {
     listEl.innerHTML = `<div style="color:#e53e3e; padding:1rem; text-align:center;">Villa við að sækja greinar: ${err.message}</div>`;
   }
