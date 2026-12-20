@@ -2225,6 +2225,247 @@ window.closeNotableArticlesModal = function() {
 };
 
 
+function computePedigreeCollapse(graphPeople, graphRelations, treeId) {
+  const peopleMap = new Map();
+  (graphPeople || []).forEach(p => peopleMap.set(p.id, p));
+
+  // Resolve tree root person
+  let rootId = treeId === 'loa' ? 'I272771958737' : 'I212097023483';
+  if (!peopleMap.has(rootId)) {
+    const target = treeId === 'loa' ? 'ólafía rósbjörg' : 'sigurjón axel';
+    const found = (graphPeople || []).find(p => (p.name || '').toLowerCase().includes(target));
+    if (found) rootId = found.id;
+    else if (graphPeople && graphPeople.length) rootId = graphPeople[0].id;
+    else return { uniqueAncestors: 0, totalSlots: 0, repeatedCount: 0, repeatedAncestors: [], couples: [] };
+  }
+
+  const parentsMap = new Map(); // id -> { father: id|null, mother: id|null }
+  (graphRelations || []).forEach(r => {
+    if (r.relation_type !== 'father' && r.relation_type !== 'mother') return;
+    if (r.person_id === r.related_id) return;
+    if (!peopleMap.has(r.person_id) || !peopleMap.has(r.related_id)) return;
+    if (!parentsMap.has(r.person_id)) parentsMap.set(r.person_id, { father: null, mother: null });
+    const entry = parentsMap.get(r.person_id);
+    if (r.relation_type === 'father' && !entry.father) entry.father = r.related_id;
+    if (r.relation_type === 'mother' && !entry.mother) entry.mother = r.related_id;
+  });
+
+  // Enumerate all ancestor paths from root up to maxGen (storing depths per ancestor)
+  const MAX_GEN = 12;
+  const gensByAnc = new Map(); // id -> number[]
+  const inPath = new Set([rootId]);
+  function dfs(curId, depth) {
+    if (depth > 0) {
+      if (!gensByAnc.has(curId)) gensByAnc.set(curId, []);
+      gensByAnc.get(curId).push(depth);
+    }
+    if (depth >= MAX_GEN) return;
+    const par = parentsMap.get(curId);
+    if (!par) return;
+    for (const pid of [par.father, par.mother]) {
+      if (pid && !inPath.has(pid)) {
+        inPath.add(pid);
+        dfs(pid, depth + 1);
+        inPath.delete(pid);
+      }
+    }
+  }
+  dfs(rootId, 0);
+
+  let totalSlots = 0;
+  gensByAnc.forEach(arr => { totalSlots += arr.length; });
+
+  // Helper: BFS upward from startId returning Map<ancId, { dist, path }>
+  function bfsAnc(startId, maxDepth = 10) {
+    const visited = new Map([[startId, { dist: 0, path: [startId] }]]);
+    const queue = [startId];
+    while (queue.length) {
+      const cur = queue.shift();
+      const info = visited.get(cur);
+      if (info.dist >= maxDepth) continue;
+      const par = parentsMap.get(cur);
+      if (!par) continue;
+      for (const pid of [par.father, par.mother]) {
+        if (pid && !visited.has(pid)) {
+          visited.set(pid, { dist: info.dist + 1, path: info.path.concat(pid) });
+          queue.push(pid);
+        }
+      }
+    }
+    return visited;
+  }
+
+  // Find consanguineous couples among ancestors (including root's own parents)
+  const coupleSeen = new Set();
+  const couples = [];
+  const checkChildren = [rootId, ...Array.from(gensByAnc.keys())];
+  for (const childId of checkChildren) {
+    const par = parentsMap.get(childId);
+    if (!par || !par.father || !par.mother) continue;
+    const pairKey = `${par.father}|${par.mother}`;
+    if (coupleSeen.has(pairKey)) continue;
+    coupleSeen.add(pairKey);
+
+    const ancF = bfsAnc(par.father, 10);
+    const ancM = bfsAnc(par.mother, 10);
+    const candidates = [];
+    for (const [aid, infoF] of ancF.entries()) {
+      const infoM = ancM.get(aid);
+      if (!infoM) continue;
+      candidates.push({
+        ancId: aid,
+        dA: infoF.dist,
+        dB: infoM.dist,
+        total: infoF.dist + infoM.dist,
+        pathA: infoF.path,
+        pathB: infoM.path
+      });
+    }
+    if (!candidates.length) continue;
+
+    // Keep minimal LCAs only
+    const minimal = candidates.filter(c => !candidates.some(o => {
+      if (o.ancId === c.ancId) return false;
+      const oPar = parentsMap.get(o.ancId);
+      if (oPar && (oPar.father === c.ancId || oPar.mother === c.ancId)) return true;
+      return c.pathA.includes(o.ancId) && c.pathB.includes(o.ancId);
+    }));
+    minimal.sort((a, b) => (a.total - b.total) || (Math.max(a.dA, a.dB) - Math.max(b.dA, b.dB)));
+    if (!minimal.length) continue;
+
+    const primary = minimal[0];
+    const father = peopleMap.get(par.father);
+    const mother = peopleMap.get(par.mother);
+    const child = peopleMap.get(childId);
+    const childGen = childId === rootId ? 0 : Math.min(...(gensByAnc.get(childId) || [0]));
+    const label = typeof describeIcelandicBloodKinship === 'function'
+      ? describeIcelandicBloodKinship(primary.dA, primary.dB, father, mother, minimal.length)
+      : `${primary.dA} ↔ ${primary.dB} liðir`;
+
+    couples.push({
+      father,
+      mother,
+      child,
+      childGen,
+      dA: primary.dA,
+      dB: primary.dB,
+      total: primary.total,
+      label,
+      lcas: minimal.slice(0, 3).map(m => ({ anc: peopleMap.get(m.ancId), dA: m.dA, dB: m.dB })).filter(x => x.anc)
+    });
+  }
+
+  couples.sort((a, b) => (a.total - b.total) || (a.childGen - b.childGen));
+
+  // Top repeated ancestors (appearing > 1 time)
+  const repeatedAncestors = [];
+  for (const [aid, gens] of gensByAnc.entries()) {
+    if (gens.length < 2) continue;
+    const p = peopleMap.get(aid);
+    if (!p) continue;
+    const sortedGens = gens.slice().sort((a, b) => a - b);
+    repeatedAncestors.push({
+      person: p,
+      count: gens.length,
+      gens: sortedGens,
+      minGen: sortedGens[0]
+    });
+  }
+  repeatedAncestors.sort((a, b) => (b.count - a.count) || (a.minGen - b.minGen) || (a.person.name || '').localeCompare(b.person.name || '', 'is'));
+
+  return {
+    uniqueAncestors: gensByAnc.size,
+    totalSlots,
+    repeatedCount: repeatedAncestors.length,
+    repeatedAncestors,
+    couples
+  };
+}
+
+function renderPedigreeCollapseHtml(pc) {
+  if (!pc || (pc.couples.length === 0 && pc.repeatedAncestors.length === 0)) {
+    return `
+      <div class="pedigree-collapse-section">
+        <h4 class="pc-section-title">🧬 Ættfléttur &amp; Margfaldir forfeður</h4>
+        <div style="font-size:0.82rem; color:var(--text-muted);">Engir tvöfaldir forfeður fundust í þessu tré ennþá.</div>
+      </div>
+    `;
+  }
+  const fmtYr = (p) => {
+    const by = p?.birth_year || '';
+    const dy = p?.death_year || '';
+    if (!by && !dy) return '';
+    return ` (${by || '?'}${dy ? '–' + dy : ''})`;
+  };
+  const pLink = (p) => {
+    if (!p) return '';
+    const safeId = escapeHtmlSafe(p.id);
+    const safeNm = escapeHtmlSafe(p.name || '');
+    return `<button type="button" class="pc-link" onclick="closeTreeStatsModal(); selectPerson('${safeId}')">${safeNm}</button><span class="pc-yr">${escapeHtmlSafe(fmtYr(p))}</span>`;
+  };
+
+  const couplesHtml = pc.couples.length
+    ? pc.couples.map(c => {
+        const badgeCls = c.total <= 3 ? 'pc-badge-hot' : (c.total <= 5 ? 'pc-badge-warm' : 'pc-badge-cool');
+        const lcaStr = c.lcas.map(l => pLink(l.anc)).join(' &amp; ');
+        const genTxt = c.childGen === 0 ? 'Foreldrar rótar' : `${c.childGen + 1}. kynslóð • foreldrar `;
+        return `
+          <div class="pc-couple-card">
+            <div class="pc-couple-head">
+              <span class="pc-badge ${badgeCls}">${escapeHtmlSafe(c.label)}</span>
+              <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(c.father.id)}', '${escapeHtmlSafe(c.mother.id)}')" title="Opna í skyldleikareikni">🧬 Rekja</button>
+            </div>
+            <div class="pc-couple-names">${pLink(c.father)} <span style="color:var(--text-muted);">&amp;</span> ${pLink(c.mother)}</div>
+            <div class="pc-couple-meta">${genTxt}${c.childGen === 0 ? '' : pLink(c.child)}</div>
+            <div class="pc-couple-lca">Sameiginleg(ur) forfaðir (${c.dA} ↔ ${c.dB}): ${lcaStr}</div>
+          </div>
+        `;
+      }).join('')
+    : '<div style="font-size:0.82rem; color:var(--text-muted);">Engin skyld pör fundust í framætt.</div>';
+
+  const topRepeated = pc.repeatedAncestors.slice(0, 14);
+  const repeatedHtml = topRepeated.length
+    ? topRepeated.map(r => {
+        const genList = r.gens.map(g => `${g}.`).join(', ') + ' liður';
+        const cntCls = r.count >= 4 ? 'pc-cnt-4' : (r.count === 3 ? 'pc-cnt-3' : 'pc-cnt-2');
+        return `
+          <div class="pc-rep-row">
+            <div class="pc-rep-left">
+              <span class="pc-cnt ${cntCls}">${r.count}×</span>
+              <div>
+                <div class="pc-rep-name">${pLink(r.person)}</div>
+                <div class="pc-rep-gens">${escapeHtmlSafe(genList)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')
+    : '<div style="font-size:0.82rem; color:var(--text-muted);">Engir margfaldir forfeður fundust.</div>';
+
+  return `
+    <div class="pedigree-collapse-section">
+      <div class="pc-header-row">
+        <h4 class="pc-section-title">🧬 Ættfléttur &amp; Margfaldir forfeður</h4>
+        <div class="pc-summary-pills">
+          <span class="pc-pill">💍 ${pc.couples.length} skyld pör</span>
+          <span class="pc-pill">🔁 ${pc.repeatedCount} margfaldir forfeður</span>
+          <span class="pc-pill">🏛️ ${pc.uniqueAncestors} einstakir / ${pc.totalSlots} sæti</span>
+        </div>
+      </div>
+      <div class="stats-grid-2col" style="display: grid; grid-template-columns: 1.25fr 0.95fr; gap: 1rem;">
+        <div class="pc-col">
+          <div class="pc-col-label">💍 Skyld pör í framætt (smelltu til að skoða eða rekja)</div>
+          <div class="pc-list">${couplesHtml}</div>
+        </div>
+        <div class="pc-col">
+          <div class="pc-col-label">🔁 Oftast endurteknir forfeður (topp ${topRepeated.length} af ${pc.repeatedCount})</div>
+          <div class="pc-list">${repeatedHtml}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 window.openTreeStatsModal = async function() {
   const modal = document.getElementById('modal-tree-stats');
   const bodyEl = document.getElementById('tree-stats-body');
@@ -2233,11 +2474,24 @@ window.openTreeStatsModal = async function() {
   const currentTree = getActiveTreeId();
   const activeTreeName = (currentTree === 'loa' ? 'Lóutrésins (Ólafía)' : 'Sigurjónstrésins (Sigurjón)');
   modal.style.display = 'flex';
-  bodyEl.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Reikna tölfræði fyrir ${activeTreeName}...</div>`;
+  bodyEl.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Reikna tölfræði og ættfléttur fyrir ${activeTreeName}...</div>`;
   
   try {
-    const res = await fetch(`/api/tree_stats?tree_id=${currentTree}`);
-    const d = await res.json();
+    const [statsRes, graphRes] = await Promise.all([
+      fetch(`/api/tree_stats?tree_id=${currentTree}`),
+      fetch(`/api/tree_graph?tree_id=${currentTree}`)
+    ]);
+    const d = await statsRes.json();
+    let pedigreeHtml = '';
+    try {
+      const g = await graphRes.json();
+      if (g && Array.isArray(g.people) && Array.isArray(g.relations)) {
+        const pc = computePedigreeCollapse(g.people, g.relations, currentTree);
+        pedigreeHtml = renderPedigreeCollapseHtml(pc);
+      }
+    } catch (pcErr) {
+      console.warn('Pedigree collapse calc failed:', pcErr);
+    }
     
     bodyEl.innerHTML = `
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
@@ -2258,7 +2512,9 @@ window.openTreeStatsModal = async function() {
         </div>
       </div>
 
-      <div class="stats-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+      ${pedigreeHtml}
+
+      <div class="stats-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
         <!-- Langlífasta fólkið -->
         <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem;">
           <h4 style="color: var(--accent-gold); font-size: 0.95rem; margin-top: 0; margin-bottom: 0.8rem; display: flex; align-items: center; gap: 6px;">
@@ -3954,7 +4210,7 @@ window.presetRelCalcSigurjonLoa = async function() {
   computeAndRenderRelationship();
 };
 
-window.openRelationshipCalcModal = async function(preselectIdA) {
+window.openRelationshipCalcModal = async function(preselectIdA, preselectIdB) {
   wireDialogLightDismiss();
   const dlg = document.getElementById('dialog-relationship-calc');
   if (!dlg) return;
@@ -3970,6 +4226,8 @@ window.openRelationshipCalcModal = async function(preselectIdA) {
   const rawId = preselectIdA || state.selectedPersonId || '';
   const curId = resolveRelCalcId(rawId);
   const curP = relCalcGraphCache.peopleMap.get(curId);
+  const curIdB = preselectIdB ? resolveRelCalcId(preselectIdB) : '';
+  const curPB = curIdB ? relCalcGraphCache.peopleMap.get(curIdB) : null;
   document.getElementById('rel-calc-search-a').value = '';
   document.getElementById('rel-calc-search-b').value = '';
 
@@ -3978,7 +4236,11 @@ window.openRelationshipCalcModal = async function(preselectIdA) {
   } else {
     setRelCalcSelection('a', '');
   }
-  setRelCalcSelection('b', '');
+  if (curPB) {
+    setRelCalcSelection('b', curPB.id);
+  } else {
+    setRelCalcSelection('b', '');
+  }
   filterRelCalcPicker('a', '');
   filterRelCalcPicker('b', '');
   const resEl = document.getElementById('rel-calc-result');
@@ -3988,7 +4250,11 @@ window.openRelationshipCalcModal = async function(preselectIdA) {
 
   dlg.showModal();
   try { if (window.lucide) lucide.createIcons(); } catch (e) {}
-  setTimeout(() => document.getElementById('rel-calc-search-b')?.focus(), 50);
+  if (curP && curPB && typeof computeAndRenderRelationship === 'function') {
+    computeAndRenderRelationship();
+  } else {
+    setTimeout(() => document.getElementById('rel-calc-search-b')?.focus(), 50);
+  }
 };
 
 window.closeRelationshipCalcModal = function() {
