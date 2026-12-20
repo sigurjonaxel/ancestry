@@ -275,7 +275,10 @@
 
   const mapState = {
     era: 'all',
-    selectedKey: null
+    flow: 'all', // 'all' | 'paternal' | 'maternal' | 'off'
+    selectedKey: null,
+    selectedRouteKey: null,
+    graphCache: {} // treeId -> { peopleMap, parentsMap }
   };
 
   function geocodePlace(placeStr) {
@@ -294,10 +297,177 @@
     return null;
   }
 
+  async function ensureMapGraph(treeId) {
+    if (mapState.graphCache[treeId]) return mapState.graphCache[treeId];
+    const res = await fetch(`/api/tree_graph?tree_id=${encodeURIComponent(treeId)}`);
+    const data = await res.json();
+    const peopleMap = new Map();
+    const parentsMap = new Map();
+    const statePlaces = new Map();
+    (Array.isArray(state?.people) ? state.people : []).forEach(p => {
+      statePlaces.set(p.id, { birth_place: p.birth_place || '', death_place: p.death_place || '' });
+    });
+    (data.people || []).forEach(p => {
+      const sp = statePlaces.get(p.id);
+      peopleMap.set(p.id, {
+        ...p,
+        birth_place: p.birth_place || (sp ? sp.birth_place : ''),
+        death_place: p.death_place || (sp ? sp.death_place : '')
+      });
+    });
+    (data.relations || []).forEach(r => {
+      if (r.relation_type !== 'father' && r.relation_type !== 'mother') return;
+      if (r.person_id === r.related_id) return;
+      if (!parentsMap.has(r.person_id)) parentsMap.set(r.person_id, { father: null, mother: null });
+      const entry = parentsMap.get(r.person_id);
+      if (r.relation_type === 'father' && !entry.father) entry.father = r.related_id;
+      if (r.relation_type === 'mother' && !entry.mother) entry.mother = r.related_id;
+    });
+    const obj = { peopleMap, parentsMap };
+    mapState.graphCache[treeId] = obj;
+    return obj;
+  }
+
+  function computeMigrationFlows(graph, treeId, eraFilter, flowMode) {
+    if (!graph || flowMode === 'off') return { routes: [], journeys: [] };
+    const { peopleMap, parentsMap } = graph;
+    let rootId = treeId === 'loa' ? 'I272771958737' : 'I212097023483';
+    if (!peopleMap.has(rootId)) return { routes: [], journeys: [] };
+
+    const geoOf = (pid) => {
+      const p = peopleMap.get(pid);
+      if (!p) return null;
+      return geocodePlace(p.birth_place) || geocodePlace(p.death_place);
+    };
+    const yearOf = (pid) => {
+      const p = peopleMap.get(pid);
+      return p ? Number(p.birth_year || parsePlainDate(p.birth_date)?.year || 0) : 0;
+    };
+
+    const routeMap = new Map(); // "side|fromLabel|toLabel" -> { key, side, fromGeo, toGeo, count, minYr, maxYr, pairs: [] }
+    const seenEdge = new Set();
+
+    function walkSide(startId, side) {
+      if (!startId) return;
+      const rootGeo = geoOf(rootId);
+      const q = [{ id: startId, childId: rootId, childGeo: rootGeo, depth: 1 }];
+      const visited = new Set([`${startId}|${rootId}`]);
+      while (q.length) {
+        const { id, childId, childGeo, depth } = q.shift();
+        if (depth > 9) continue;
+        const pGeo = geoOf(id);
+        const pYr = yearOf(id);
+        const cYr = yearOf(childId);
+
+        // Record geographic move from ancestor -> descendant when they differ!
+        if (pGeo && childGeo && pGeo.label !== childGeo.label && !pGeo.abroad && !childGeo.abroad) {
+          const refYr = cYr || pYr;
+          let eraOk = true;
+          if (eraFilter === 'pre1850' && (!refYr || refYr >= 1850)) eraOk = false;
+          if (eraFilter === '1850_1949' && (!refYr || refYr < 1850 || refYr >= 1950)) eraOk = false;
+          if (eraFilter === 'post1950' && (!refYr || refYr < 1950)) eraOk = false;
+          const ek = `${side}|${id}|${childId}`;
+          if (eraOk && !seenEdge.has(ek)) {
+            seenEdge.add(ek);
+            const rKey = `${side}|${pGeo.label}|${childGeo.label}`;
+            if (!routeMap.has(rKey)) {
+              routeMap.set(rKey, {
+                key: rKey,
+                side,
+                fromGeo: pGeo,
+                toGeo: childGeo,
+                count: 0,
+                minYr: 9999,
+                maxYr: 0,
+                pairs: []
+              });
+            }
+            const rt = routeMap.get(rKey);
+            rt.count++;
+            if (pYr && pYr < rt.minYr) rt.minYr = pYr;
+            if (cYr && cYr > rt.maxYr) rt.maxYr = cYr;
+            rt.pairs.push({
+              parent: peopleMap.get(id),
+              child: peopleMap.get(childId),
+              pYr,
+              cYr,
+              gen: depth
+            });
+          }
+        }
+
+        // Next parents upward: bridge across 1 unplaced ancestor by passing down nearest known childGeo!
+        const pars = parentsMap.get(id);
+        if (!pars) continue;
+        const nextChildId = pGeo ? id : childId;
+        const nextChildGeo = pGeo ? pGeo : childGeo;
+        for (const parId of [pars.father, pars.mother]) {
+          if (!parId) continue;
+          const vk = `${parId}|${nextChildId}`;
+          if (visited.has(vk)) continue;
+          visited.add(vk);
+          q.push({ id: parId, childId: nextChildId, childGeo: nextChildGeo, depth: depth + 1 });
+        }
+      }
+    }
+
+    const rootPars = parentsMap.get(rootId) || {};
+    if (flowMode === 'all' || flowMode === 'paternal') walkSide(rootPars.father, 'paternal');
+    if (flowMode === 'all' || flowMode === 'maternal') walkSide(rootPars.mother, 'maternal');
+
+    const routes = Array.from(routeMap.values())
+      .sort((a, b) => (b.count - a.count) || (a.minYr - b.minYr))
+      .slice(0, 26);
+
+    // Build 4 iconic direct generational journeys (FF, FM, MF, MM lines from oldest -> root!)
+    function traceLine(firstSteps, sideLabel, side) {
+      const chain = [rootId];
+      let cur = rootId;
+      for (let i = 0; i < 8; i++) {
+        const pars = parentsMap.get(cur);
+        if (!pars) break;
+        const pref = firstSteps[i] || (i % 2 === 0 ? 'father' : 'mother');
+        const nxt = pars[pref] || pars.father || pars.mother;
+        if (!nxt || chain.includes(nxt)) break;
+        chain.push(nxt);
+        cur = nxt;
+      }
+      // Reverse to oldest -> root, collapse consecutive identical locations
+      const stops = [];
+      for (const pid of chain.reverse()) {
+        const g = geoOf(pid);
+        if (!g || g.abroad) continue;
+        const shortName = g.label.split('/')[0].trim();
+        const yr = yearOf(pid);
+        if (!stops.length || stops[stops.length - 1].place !== shortName) {
+          stops.push({ place: shortName, year: yr, person: peopleMap.get(pid) });
+        }
+      }
+      return stops.length >= 2 ? { title: sideLabel, side, stops } : null;
+    }
+
+    const journeys = [];
+    if (flowMode === 'all' || flowMode === 'paternal') {
+      const j1 = traceLine(['father', 'father', 'father', 'father', 'father', 'father'], '🔵 Föðurfaðir-lína', 'paternal');
+      const j2 = traceLine(['father', 'mother', 'father', 'father', 'father', 'father'], '🔵 Föðurmóðir-lína', 'paternal');
+      if (j1) journeys.push(j1);
+      if (j2) journeys.push(j2);
+    }
+    if (flowMode === 'all' || flowMode === 'maternal') {
+      const j3 = traceLine(['mother', 'father', 'father', 'father', 'father', 'father'], '🩷 Móðurfaðir-lína', 'maternal');
+      const j4 = traceLine(['mother', 'mother', 'father', 'father', 'father', 'father'], '🩷 Móðurmóðir-lína', 'maternal');
+      if (j3) journeys.push(j3);
+      if (j4) journeys.push(j4);
+    }
+
+    return { routes, journeys };
+  }
+
   window.openAncestryMapModal = function() {
     const dlg = document.getElementById('dialog-ancestry-map');
     if (!dlg) return;
     mapState.selectedKey = null;
+    mapState.selectedRouteKey = null;
     renderAncestryMap();
     showModalDialog(dlg);
     try { if (window.lucide) lucide.createIcons(); } catch (e) {}
@@ -310,6 +480,18 @@
   window.setAncestryMapEra = function(era) {
     mapState.era = era || 'all';
     mapState.selectedKey = null;
+    mapState.selectedRouteKey = null;
+    renderAncestryMap();
+  };
+
+  window.setAncestryMapFlow = function(flow) {
+    mapState.flow = flow || 'all';
+    mapState.selectedRouteKey = null;
+    renderAncestryMap();
+  };
+
+  window.selectAncestryMapRoute = function(routeKey) {
+    mapState.selectedRouteKey = (mapState.selectedRouteKey === routeKey) ? null : routeKey;
     renderAncestryMap();
   };
 
@@ -322,27 +504,45 @@
     }
     if (mode === 'map') {
       mapState.selectedKey = null;
+      mapState.selectedRouteKey = null;
       renderAncestryMap();
     } else if (mode === 'calendar') {
       renderFamilyCalendar();
     }
   };
 
-  function renderAncestryMap() {
+  async function renderAncestryMap() {
     const svgHost = document.getElementById('ancestry-map-svg-wrap');
     const panelHost = document.getElementById('ancestry-map-drawer');
     const summaryEl = document.getElementById('ancestry-map-summary');
     if (!svgHost || !panelHost) return;
 
-    // Update tree & era pills
+    const curTreeId = state.selectedTreeId || 'sigurjon';
+
+    // Update tree, era & flow pills
     ['sigurjon', 'loa'].forEach(tid => {
       const el = document.getElementById(`map-tree-${tid}`);
-      if (el) el.classList.toggle('active', state.selectedTreeId === tid);
+      if (el) el.classList.toggle('active', curTreeId === tid);
     });
     ['all', 'pre1850', '1850_1949', 'post1950'].forEach(ek => {
       const el = document.getElementById(`map-era-${ek}`);
       if (el) el.classList.toggle('active', mapState.era === ek);
     });
+    ['all', 'paternal', 'maternal', 'off'].forEach(fk => {
+      const el = document.getElementById(`map-flow-${fk}`);
+      if (el) el.classList.toggle('active', mapState.flow === fk);
+    });
+
+    // Load graph for migration arrows if enabled
+    let flowData = { routes: [], journeys: [] };
+    if (mapState.flow !== 'off') {
+      try {
+        const g = await ensureMapGraph(curTreeId);
+        flowData = computeMigrationFlows(g, curTreeId, mapState.era, mapState.flow);
+      } catch (e) {
+        console.warn('Migration flow calc error:', e);
+      }
+    }
 
     const people = Array.isArray(state.people) ? state.people : [];
     const clusters = new Map();
@@ -370,7 +570,8 @@
     }
 
     if (summaryEl) {
-      summaryEl.textContent = `${mappedCount} einstaklingar á ${sortedClusters.length} stöðum`;
+      const flowTxt = flowData.routes.length ? ` • ${flowData.routes.length} flutningsleiðir` : '';
+      summaryEl.textContent = `${mappedCount} einstaklingar á ${sortedClusters.length} stöðum${flowTxt}`;
     }
 
     const icelandPath = buildPolyPath(ICELAND_OUTLINE_PTS);
@@ -389,11 +590,52 @@
       </g>
     ` : '';
 
+    // Build curved migration arrows SVG
+    const routeSet = new Set(flowData.routes.map(r => `${r.fromGeo.label}|${r.toGeo.label}`));
+    const flowArrowsSvg = flowData.routes.map(rt => {
+      const p1 = projectIceland(rt.fromGeo.lat, rt.fromGeo.lon);
+      const p2 = projectIceland(rt.toGeo.lat, rt.toGeo.lon);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 14) return '';
+
+      // Shorten start & end so arrowhead lands right at the edge of the destination dot
+      const ux = dx / dist, uy = dy / dist;
+      const trimS = Math.min(14, dist * 0.2);
+      const trimE = Math.min(18, dist * 0.25);
+      const sx = p1.x + ux * trimS, sy = p1.y + uy * trimS;
+      const ex = p2.x - ux * trimE, ey = p2.y - uy * trimE;
+
+      // Smooth quadratic curve perpendicular to segment (opposite curve direction for maternal vs paternal / reverse routes!)
+      const hasReverse = routeSet.has(`${rt.toGeo.label}|${rt.fromGeo.label}`);
+      const sign = rt.side === 'paternal' ? -1 : 1;
+      const bend = Math.min(62, Math.max(18, dist * (hasReverse ? 0.26 : 0.20))) * sign;
+      const mx = (sx + ex) / 2 - uy * bend;
+      const my = (sy + ey) / 2 + ux * bend;
+
+      const dStr = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+      const sw = Math.min(5.0, 1.7 + Math.log2(rt.count + 1) * 1.1).toFixed(1);
+      const isSel = mapState.selectedRouteKey === rt.key;
+      const markerId = rt.side === 'paternal' ? 'url(#mapArrowPaternal)' : 'url(#mapArrowMaternal)';
+      const safeKey = esc(rt.key);
+      const tip = `${rt.fromGeo.label.split('/')[0].trim()} → ${rt.toGeo.label.split('/')[0].trim()} (${rt.count} ættlið${rt.count === 1 ? 'ur' : 'ir'}, ${rt.side === 'paternal' ? 'föðurætt' : 'móðurætt'})`;
+
+      return `
+        <g class="map-flow-g ${rt.side} ${isSel ? 'selected' : ''}" onclick="selectAncestryMapRoute('${safeKey}')" style="cursor:pointer;">
+          <title>${esc(tip)}</title>
+          <path d="${dStr}" class="map-flow-hit"></path>
+          <path d="${dStr}" class="map-flow-arc ${rt.side}" stroke-width="${sw}" marker-end="${markerId}"></path>
+          <path d="${dStr}" class="map-flow-pulse ${rt.side}" stroke-width="${Math.max(1.4, Number(sw) * 0.62).toFixed(1)}"></path>
+        </g>
+      `;
+    }).join('');
+
     const markersSvg = sortedClusters.map(c => {
       const pt = c.geo.abroad ? { x: c.geo.insetX, y: c.geo.insetY } : projectIceland(c.geo.lat, c.geo.lon);
       const count = c.people.length;
       const r = Math.min(22, Math.max(9.5, 7.5 + Math.log2(count + 1) * 3.1));
-      const isSel = mapState.selectedKey === c.geo.label;
+      const isSel = !mapState.selectedRouteKey && mapState.selectedKey === c.geo.label;
       const avgYear = c.people.reduce((acc, p) => acc + (Number(p.birth_year) || 1900), 0) / Math.max(1, count);
       const tone = avgYear >= 1950 ? 'modern' : (avgYear >= 1850 ? 'mid' : 'historic');
       const safeLabel = esc(c.geo.label);
@@ -418,6 +660,12 @@
             <stop offset="0%" stop-color="#1e293b"/>
             <stop offset="100%" stop-color="#141b26"/>
           </linearGradient>
+          <marker id="mapArrowPaternal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38bdf8"/>
+          </marker>
+          <marker id="mapArrowMaternal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#f472b6"/>
+          </marker>
         </defs>
         <rect x="0" y="0" width="800" height="525" rx="12" fill="url(#mapOceanGlow)"/>
         <!-- Subtle lat/lon graticule -->
@@ -434,19 +682,69 @@
         <circle cx="${vestmPt.x}" cy="${vestmPt.y}" r="4.2" fill="#1e293b" stroke="rgba(212,160,23,0.45)" stroke-width="1.2"/>
         ${glaciersSvg}
         ${abroadBoxSvg}
+        <g class="map-flow-layer">${flowArrowsSvg}</g>
         ${markersSvg}
       </svg>
     `;
 
+    // Render iconic generational journeys strip when migration flows are active
+    const journeysHtml = (mapState.flow !== 'off' && flowData.journeys.length)
+      ? `
+        <div class="map-journeys-box">
+          <div class="map-journeys-title">🧭 Megin-flutningsleiðir frá forfeðrum til dagsins í dag</div>
+          <div class="map-journeys-grid">
+            ${flowData.journeys.map(j => `
+              <div class="map-journey-row ${j.side}">
+                <span class="map-journey-lbl">${esc(j.title)}:</span>
+                <span class="map-journey-chain">${j.stops.map(s => `<button type="button" class="map-journey-stop" onclick="sagaExploreJump('${esc(s.person.id)}', 'dialog-ancestry-map')">${esc(s.place)}${s.year ? ` <small>(${s.year})</small>` : ''}</button>`).join('<span class="map-journey-arr">→</span>')}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    // If a specific migration arrow is selected, show the exact ancestor moves along that arrow!
+    const selectedRoute = mapState.selectedRouteKey ? flowData.routes.find(r => r.key === mapState.selectedRouteKey) : null;
+    if (selectedRoute) {
+      const fromShort = selectedRoute.fromGeo.label.split('/')[0].trim();
+      const toShort = selectedRoute.toGeo.label.split('/')[0].trim();
+      const sideLabel = selectedRoute.side === 'paternal' ? '🔵 Föðurætt' : '🩷 Móðurætt';
+      const sortedPairs = selectedRoute.pairs.slice().sort((a, b) => (a.pYr || 9999) - (b.pYr || 9999));
+      panelHost.innerHTML = `
+        ${journeysHtml}
+        <div class="map-drawer-head">
+          <div>
+            <div class="map-drawer-title">🧭 ${esc(fromShort)} → ${esc(toShort)}</div>
+            <div class="map-drawer-sub">${sideLabel} • ${selectedRoute.count} flutning${selectedRoute.count === 1 ? 'ur' : 'ar'} milli kynslóða</div>
+          </div>
+          <button type="button" class="map-quick-chip" onclick="selectAncestryMapRoute('${esc(selectedRoute.key)}')">✕ Sýna stað</button>
+        </div>
+        <div class="map-route-pairs">
+          ${sortedPairs.map(pr => `
+            <div class="map-route-pair-row">
+              <button type="button" class="pc-link" onclick="sagaExploreJump('${esc(pr.parent.id)}', 'dialog-ancestry-map')">${esc(pr.parent.name)}</button>
+              <span class="pc-yr">(${pr.pYr || '?'})</span>
+              <span class="map-journey-arr">→</span>
+              <button type="button" class="pc-link" onclick="sagaExploreJump('${esc(pr.child.id)}', 'dialog-ancestry-map')">${esc(pr.child.name)}</button>
+              <span class="pc-yr">(${pr.cYr || '?'}) • ${pr.gen}. liður</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      return;
+    }
+
     // Render selected place people drawer
     const activeCluster = clusters.get(mapState.selectedKey) || sortedClusters[0];
     if (!activeCluster) {
-      panelHost.innerHTML = '<div class="explore-empty">Engir staðsettir einstaklingar á þessu tímabili.</div>';
+      panelHost.innerHTML = journeysHtml + '<div class="explore-empty">Engir staðsettir einstaklingar á þessu tímabili.</div>';
       return;
     }
 
     const listSorted = [...activeCluster.people].sort((a, b) => (Number(b.birth_year) || 0) - (Number(a.birth_year) || 0));
     panelHost.innerHTML = `
+      ${journeysHtml}
       <div class="map-drawer-head">
         <div>
           <div class="map-drawer-title">📍 ${esc(activeCluster.geo.label)}</div>
@@ -481,6 +779,7 @@
 
   window.selectAncestryMapPlace = function(label) {
     mapState.selectedKey = label;
+    mapState.selectedRouteKey = null;
     renderAncestryMap();
   };
 
