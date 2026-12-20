@@ -263,10 +263,13 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
                 FROM sources s
                 JOIN people p ON p.id = s.person_id
                 WHERE (p.tree_id = ? OR ? = '')
-                  AND (s.title LIKE '%Tímarit%' OR s.title LIKE '%Mbl%' OR s.title LIKE '%DV%' OR s.title LIKE '%Samvinnan%' OR s.title LIKE '%Réttur%' OR s.title LIKE '%Sjómannadagsblaðið%')
-                ORDER BY p.birth_year ASC, s.id ASC
+                  AND s.title NOT LIKE 'Samantekt Tóta%'
+                  AND (s.title LIKE '📄 Skjöl Tóta%' OR s.title LIKE '%Tímarit%' OR s.title LIKE '%Mbl%' OR s.title LIKE '%DV%' OR s.title LIKE '%Samvinnan%' OR s.title LIKE '%Réttur%' OR s.title LIKE '%Sjómannadagsblaðið%' OR s.title LIKE '%Fréttablaðið%')
+                ORDER BY CASE WHEN s.title LIKE '📄 Skjöl Tóta%' THEN 0 ELSE 1 END, p.birth_year ASC, s.id ASC
             """, (tree_id, tree_id))
             rows = [dict(r) for r in cursor.fetchall()]
+            for r in rows:
+                r['is_pdf'] = str(r.get('title') or '').startswith('📄 Skjöl Tóta') or 'drive.google.com' in str(r.get('link') or '')
             
         self.send_json({"status": "ok", "articles": rows})
 
@@ -278,14 +281,14 @@ class AncestryHandler(http.server.SimpleHTTPRequestHandler):
             cur = conn.cursor()
             if tree_id == 'all':
                 people = [dict(r) for r in cur.execute(
-                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date FROM people"
+                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date, birth_place, death_place FROM people"
                 ).fetchall()]
                 relations = [dict(r) for r in cur.execute(
                     "SELECT tree_id, person_id, related_id, relation_type FROM relations"
                 ).fetchall()]
             else:
                 people = [dict(r) for r in cur.execute(
-                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date FROM people WHERE tree_id = ?",
+                    "SELECT id, tree_id, name, sex, birth_year, death_year, birth_date, death_date, birth_place, death_place FROM people WHERE tree_id = ?",
                     (tree_id,)
                 ).fetchall()]
                 relations = [dict(r) for r in cur.execute(

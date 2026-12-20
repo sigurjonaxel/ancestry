@@ -1234,7 +1234,9 @@ window.fetch = async function(resource, init) {
           const p = personMap.get(s.person_id);
           if (p) {
             const title = s.title || '';
-            if (title.includes('Tímarit') || title.includes('Mbl') || title.includes('DV') || title.includes('Samvinnan') || title.includes('Réttur') || title.includes('Sjómannadagsblaðið') || title.includes('Fréttablaðið') || s.link) {
+            // Skip short per-person stub citations ('Samantekt Tóta — ...') so 📰 Greinar highlights the 12 curated '📄 Skjöl Tóta' PDF stories + press articles
+            if (title.startsWith('Samantekt Tóta')) return;
+            if (title.startsWith('📄 Skjöl Tóta') || title.includes('Tímarit') || title.includes('Mbl') || title.includes('DV') || title.includes('Samvinnan') || title.includes('Réttur') || title.includes('Sjómannadagsblaðið') || title.includes('Fréttablaðið') || s.link) {
               articles.push({
                 id: s.id,
                 person_id: s.person_id,
@@ -1244,12 +1246,13 @@ window.fetch = async function(resource, init) {
                 title: s.title,
                 snippet: s.snippet,
                 link: s.link,
-                image_url: s.image_url
+                image_url: s.image_url,
+                is_pdf: title.startsWith('📄 Skjöl Tóta') || String(s.link || '').includes('drive.google.com')
               });
             }
           }
         });
-        articles.sort((a, b) => ((parseInt(a.birth_year) || 9999) - (parseInt(b.birth_year) || 9999)) || (a.id - b.id));
+        articles.sort((a, b) => ((b.is_pdf ? 1 : 0) - (a.is_pdf ? 1 : 0)) || ((parseInt(a.birth_year) || 9999) - (parseInt(b.birth_year) || 9999)) || (a.id - b.id));
         return new Response(JSON.stringify({ status: 'ok', articles }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 

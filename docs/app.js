@@ -2171,6 +2171,67 @@ async function uploadPhoneScreenshot(input) {
 window.uploadPhoneScreenshot = uploadPhoneScreenshot;
 
 
+let _notableArticlesCache = [];
+let _notableArticlesFilter = 'all';
+
+function renderNotableArticlesFiltered() {
+  const listEl = document.getElementById('notable-articles-list');
+  if (!listEl) return;
+  const all = _notableArticlesCache || [];
+  const pdfCount = all.filter(a => a.is_pdf || String(a.title || '').startsWith('📄 Skjöl Tóta') || String(a.link || '').includes('drive.google.com')).length;
+  const pressCount = all.length - pdfCount;
+  const filtered = all.filter(a => {
+    const isPdf = a.is_pdf || String(a.title || '').startsWith('📄 Skjöl Tóta') || String(a.link || '').includes('drive.google.com');
+    if (_notableArticlesFilter === 'pdf') return isPdf;
+    if (_notableArticlesFilter === 'press') return !isPdf;
+    return true;
+  });
+
+  const filterBar = pdfCount > 0 ? `
+    <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.85rem;">
+      <button type="button" class="qs-tree-pill ${_notableArticlesFilter === 'all' ? 'active' : ''}" onclick="setNotableArticlesFilter('all')">Allt (${all.length})</button>
+      <button type="button" class="qs-tree-pill ${_notableArticlesFilter === 'pdf' ? 'active' : ''}" onclick="setNotableArticlesFilter('pdf')">📄 Skjöl Tóta — PDF (${pdfCount})</button>
+      <button type="button" class="qs-tree-pill ${_notableArticlesFilter === 'press' ? 'active' : ''}" onclick="setNotableArticlesFilter('press')">📰 Blaðagreinar (${pressCount})</button>
+    </div>
+  ` : '';
+
+  const cardsHtml = filtered.map(a => {
+    const datesStr = `(f. ${a.birth_year || '?'}${a.death_year ? ` - d. ${a.death_year}` : ''})`;
+    const isDrive = String(a.link || '').includes('drive.google.com');
+    const isTimarit = String(a.link || '').includes('timarit.is');
+    const linkLabel = isDrive ? '📄 Opna upprunalegt PDF' : (isTimarit ? 'Opna á Tímarit.is' : 'Opna heimild');
+    const isPdf = a.is_pdf || isDrive || String(a.title || '').startsWith('📄 Skjöl Tóta');
+    const borderTint = isPdf ? 'rgba(212, 175, 55, 0.35)' : 'var(--border-color)';
+    const bgTint = isPdf ? 'rgba(212, 175, 55, 0.05)' : 'rgba(255,255,255,0.03)';
+    return `
+      <div style="background: ${bgTint}; border: 1px solid ${borderTint}; border-radius: 8px; padding: 1rem; transition: border-color 0.2s;" onmouseover="this.style.borderColor='var(--accent-gold)'" onmouseout="this.style.borderColor='${borderTint}'">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.4rem;">
+          <div>
+            <span style="font-weight: 700; font-size: 1rem; color: #fff; cursor: pointer;" onclick="closeNotableArticlesModal(); selectPerson('${escapeHtmlSafe(a.person_id)}')" title="Opna spjald einstaklings">
+              👤 ${escapeHtmlSafe(a.name)} <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: normal;">${escapeHtmlSafe(datesStr)}</span>
+            </span>
+            <div style="font-weight: 600; font-size: 0.88rem; color: var(--accent-gold); margin-top: 0.2rem;">
+              ${isPdf ? '' : '📖 '}${escapeHtmlSafe(a.title)}
+            </div>
+          </div>
+          ${a.link ? `<a href="${escapeHtmlSafe(a.link)}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size: 0.72rem; padding: 0.22rem 0.55rem; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">${linkLabel} <i data-lucide="external-link" style="width: 12px; height: 12px;"></i></a>` : ''}
+        </div>
+        <div style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin-top: 0.4rem; background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: 6px;">
+          „${escapeHtmlSafe(a.snippet || '')}“
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  listEl.innerHTML = filterBar + (cardsHtml || '<div style="text-align:center; padding:1.5rem; color:var(--text-muted);">Engar greinar í þessum flokki.</div>');
+  try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+}
+
+window.setNotableArticlesFilter = function(f) {
+  _notableArticlesFilter = f || 'all';
+  renderNotableArticlesFiltered();
+};
+
 window.openNotableArticlesModal = async function() {
   const modal = document.getElementById('modal-notable-articles');
   const listEl = document.getElementById('notable-articles-list');
@@ -2190,30 +2251,9 @@ window.openNotableArticlesModal = async function() {
       listEl.innerHTML = `<div style="text-align:center; padding: 2rem; color: var(--text-muted);">Engar sögulegar greinar skráðar í ${activeTreeName} ennþá.</div>`;
       return;
     }
-    
-    listEl.innerHTML = articles.map(a => {
-      const datesStr = `(f. ${a.birth_year || '?'}${a.death_year ? ` - d. ${a.death_year}` : ''})`;
-      return `
-        <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; transition: border-color 0.2s;" onmouseover="this.style.borderColor='var(--accent-gold)'" onmouseout="this.style.borderColor='var(--border-color)'">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.4rem;">
-            <div>
-              <span style="font-weight: 700; font-size: 1rem; color: #fff; cursor: pointer;" onclick="closeNotableArticlesModal(); selectPerson('${a.person_id}')" title="Opna spjald einstaklings">
-                👤 ${a.name} <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: normal;">${datesStr}</span>
-              </span>
-              <div style="font-weight: 600; font-size: 0.88rem; color: var(--accent-gold); margin-top: 0.2rem;">
-                📖 ${a.title}
-              </div>
-            </div>
-            ${a.link ? `<a href="${a.link}" target="_blank" class="btn btn-secondary" style="font-size: 0.72rem; padding: 0.2rem 0.5rem; display: inline-flex; align-items: center; gap: 4px;">Opna á Tímarit.is <i data-lucide="external-link" style="width: 12px; height: 12px;"></i></a>` : ''}
-          </div>
-          <div style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin-top: 0.4rem; background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: 6px;">
-            „${a.snippet}“
-          </div>
-        </div>
-      `;
-    }).join('');
-    
-    try { if (window.lucide) lucide.createIcons(); } catch(e) {}
+    _notableArticlesCache = articles;
+    _notableArticlesFilter = 'all';
+    renderNotableArticlesFiltered();
   } catch(err) {
     listEl.innerHTML = `<div style="color:#e53e3e; padding:1rem; text-align:center;">Villa við að sækja greinar: ${err.message}</div>`;
   }
