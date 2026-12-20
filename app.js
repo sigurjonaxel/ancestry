@@ -4086,28 +4086,31 @@ async function loadRelCalcGraph(scope) {
       .trim();
     for (const p of (data.people || [])) {
       if (aliasMap.has(p.id)) continue;
-      const num = getIbIndIdForPerson(p.id);
-      if (num) {
-        if (seenIbNum.has(num)) {
-          aliasMap.set(p.id, seenIbNum.get(num));
-          continue;
-        }
-        seenIbNum.set(num, p.id);
-      }
       const by = String(p.birth_year || '').trim();
       const dy = String(p.death_year || '').trim();
       const bn = normBridge(p.name);
+      const num = getIbIndIdForPerson(p.id);
+      if (num && bn) {
+        const prevIb = seenIbNum.get(num);
+        if (prevIb && prevIb.bn === bn) {
+          aliasMap.set(p.id, prevIb.id);
+          continue;
+        }
+        if (!prevIb) seenIbNum.set(num, { id: p.id, bn });
+      }
       if (bn && by && Number(by) <= 1900) {
-        const hk = `${bn}|${by}|${dy}`;
-        if (seenHistKey.has(hk)) {
-          const prev = seenHistKey.get(hk);
-          if (prev.tree_id !== p.tree_id) {
+        const hkExact = `${bn}|${by}|${dy}`;
+        const hkBase = `${bn}|${by}`;
+        const prev = seenHistKey.get(hkExact) || seenHistKey.get(hkBase);
+        if (prev && prev.tree_id !== p.tree_id) {
+          const dyOk = !dy || !prev.dy || Math.abs(Number(dy) - Number(prev.dy)) <= 2;
+          if (dyOk) {
             aliasMap.set(p.id, prev.id);
             continue;
           }
-        } else {
-          seenHistKey.set(hk, { id: p.id, tree_id: p.tree_id });
         }
+        if (!seenHistKey.has(hkExact)) seenHistKey.set(hkExact, { id: p.id, tree_id: p.tree_id, dy });
+        if (!seenHistKey.has(hkBase)) seenHistKey.set(hkBase, { id: p.id, tree_id: p.tree_id, dy });
       }
     }
   }
