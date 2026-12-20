@@ -181,16 +181,26 @@
     { keys: ['stora sandvik', 'storu sandvik', 'stora-sandvik', 'storu-sandvik', 'litla sandvik', 'litlu sandvik', 'kaldadarnes', 'midhus', 'floagafl', 'valdastad', 'selfoss', 'hveragerd', 'olfus', 'arnarbael', 'arnarbol', 'kotstrond', 'audsholt', 'gljufur', 'thorlakshofn', 'hraungerdi', 'iragerdi', 'osgerdi', 'olafsvellir', 'thingvellir', 'hruni'], label: 'Selfoss / Ölfus & Árnessýsla', region: 'Árnessýsla', lat: 63.933, lon: -21.000 },
     { keys: ['eyrarbakk', 'stokkseyr', 'gaulverjabae', 'solkutoft', 'sandprydi', 'villingaholt', '=floi'], label: 'Eyrarbakki & Flói', region: 'Árnessýsla', lat: 63.864, lon: -21.148 },
     { keys: ['kleif i breiddal, s-thing', 'breiddal, s-thing', 'husavik', 'adaldal', 'reykjadal', 'myvatn', 'thingeyj', 's-thing', 'n-thing', 'ljosavatn', 'fnjoskadal', 'kopasker', 'raufarhofn', 'oxarfjord', 'thistilfjord', 'saudanessokn', 'laufassokn', 'presthol'], label: 'Þingeyjarsýsla / Húsavík', region: 'Norðurland eystra', lat: 66.044, lon: -17.338 },
-    { keys: ['innri-kleif', 'kleif i breiddal', 'kleif, s-mul', 'breiddal', 'eydal', 'hoskuldstad', 'melrakkanes', 'berufjord', 'djupivog', 'stodvarfjord', 'faskrudsfjord', 'reydarfjord', 'eskifjord', 'neskaupstad', 'sudur-mul', 'sudur mul', 'surdur-mula', 's-mul'], label: 'Breiðdalur / Suður-Múlasýsla', region: 'Austurland', lat: 64.790, lon: -14.080 },
-    { keys: ['borgarfjardarhrepp', 'borgarfjordur eystri', 'vopnafjord', 'seydisfjord', 'egilsstad', 'valthjofsstad', 'fljotsdal', 'nordur-mul', 'n-mul'], label: 'Norður-Múlasýsla / Egilsstaðir', region: 'Austurland', lat: 65.280, lon: -14.390 },
-    { keys: ['sudursveit', 'reynivellir', 'kalfafell', 'borgarhafn', 'borgarhofn', 'felli i sudursveit', 'gerdi i sudursveit', '=hali'], label: 'Suðursveit', region: 'Austur-Skaftafellssýsla', lat: 64.145, lon: -16.050 },
-    { keys: ['hofn', 'hornafjord', 'bjarnanes', 'arnanes, bjarnanes', 'holar, bjarnanes', 'dilksnes', 'dilknes', 'einholt', 'myrar', 'a myrum', 'myrahr', 'brunnhol', 'arbae a myr', 'nesjum', 'nesjahrepp', 'stafafell', '=lon'], label: 'Hornafjörður / Bjarnanes & Mýrar', region: 'Austur-Skaftafellssýsla', lat: 64.265, lon: -15.220 },
-    { keys: ['oraef', 'sandfell', 'hof i oraef', 'svinafell', 'baejarhrepp', 'austur-skaft', 'austurskaft', 'a-skaft'], label: 'Öræfi / A-Skaftafellssýsla', region: 'Austur-Skaftafellssýsla', lat: 63.950, lon: -16.700 },
-    { keys: ['kirkjubaejarklaust', 'kirkjub', 'skaftartung', 'thykkvabaejarklaust', 'alftaver', 'medalland', 'steinsmyri', 'landbrot', 'horgsland', 'prestbakki'], label: 'Kirkjubæjarklaustur / Skaftá', region: 'Vestur-Skaftafellssýsla', lat: 63.790, lon: -18.060 },
+    { keys: ['innri-kleif', 'kleif i breiddal', 'kleif, s-mul', 'breiddal', 'eydal', 'hoskuldstad', 'melrakkanes', 'berufjord', 'djupivog', 'stodvarfjord', 'stodvarsokn', 'faskrudsfjord', 'reydarfjord', 'eskifjord', 'neskaupstad', 'sudur-mul', 'sudur mul', 'surdur-mula', 's-mul'], label: 'Breiðdalur / Suður-Múlasýsla', region: 'Austurland', lat: 64.790, lon: -14.080 },
+    { keys: ['borgarfjardarhrepp', 'borgarfjordur eystri', 'vopnafjord', 'leidarhofn', 'strandhofn', 'hofn a nordurstrond', 'hofn a nordustrond', 'hjaltastad', 'seydisfjord', 'egilsstad', 'valthjofsstad', 'fljotsdal', 'nordur-mul', 'n-mul'], label: 'Norður-Múlasýsla / Egilsstaðir', region: 'Austurland', lat: 65.280, lon: -14.390 },
+    // Eyjafjörður specific towns & parishes BEFORE generic farm names (e.g., Hella í Arnarneshreppi, Saurbæjarhreppur, Stóri-Dalur í Eyjafirði)
+    { keys: ['grimsey'], label: 'Grímsey', region: 'Norðurland eystra', lat: 66.544, lon: -18.010 },
+    { keys: ['akureyri', 'glerarthorp', 'eyrarland'], label: 'Akureyri', region: 'Eyjafjörður', lat: 65.6885, lon: -18.1262 },
+    { keys: ['horgardal', 'arnarneshrepp', 'krossar, arnarnes', 'hjalteyri', 'moler'], label: 'Hörgárdalur & Arnarnes', region: 'Eyjafjörður', lat: 65.775, lon: -18.235 },
+    { keys: ['arskog', 'staerri-arskog', 'dalvik', 'svarfadardal', 'vallnahrepp', 'vellir i svarfadardal'], label: 'Dalvík / Svarfaðardalur', region: 'Eyjafjörður', lat: 65.970, lon: -18.530 },
+    { keys: ['olafsfjord', 'siglufjord', 'fjallabyggd'], label: 'Siglufjörður / Ólafsfjörður', region: 'Norðurland eystra', lat: 66.150, lon: -18.908 },
+    { keys: ['saurbaejarhrepp', 'eyjafjard', 'eyjafjord', 'eyjafird', 'grenivik', 'kaupang', 'munkathver', 'saurbae'], label: 'Eyjafjarðarsýsla', region: 'Norðurland eystra', lat: 65.580, lon: -18.100 },
+    // Specific V-Skaft. parishes BEFORE Suðursveit (e.g., Kálfafell á Síðu, Vestur-Skaftafellssýsla)
+    { keys: ['kalfafell, vesturskaft', 'kalfafell, v-skaft', 'kirkjubaejarkl', 'kirkjubaerklaust', 'skaftartung', 'thykkvabaejarklaust', 'alftaver', 'medalland', 'steinsmyri', 'landbrot', 'horgsland', 'horgsdal', 'prestbakki', 'nupstad', 'kleifahrepp'], label: 'Kirkjubæjarklaustur / Skaftá', region: 'Vestur-Skaftafellssýsla', lat: 63.790, lon: -18.060 },
     { keys: ['hofdabrekka', 'dyrhol', 'myrdal', 'vik i myrdal', '=vik', 'reynir, vestur', 'reynir,vestur', 'solheimar sokn', 'petursey', 'hjorleifshofdi', 'bolstadur, hofdabrekka', 'vestur-skaft', 'vesturskaft', 'v-skaft'], label: 'Mýrdalur / Vík & Dyrhólar', region: 'Vestur-Skaftafellssýsla', lat: 63.440, lon: -19.010 },
+    // Specific Öræfi places ONLY (NEVER generic A-Skaft., Bæjarhreppur, or Hofssókn í Hún/Vopnafirði!)
+    { keys: ['oraef', 'sandfell i oraef', 'hof i oraef', 'hofssokn i oraef', 'hofshreppi, a-skaft', 'hofsnes', 'litlahof', 'svinafell i oraef', 'hnappavell', 'hnappavoll'], label: 'Öræfi', region: 'Austur-Skaftafellssýsla', lat: 63.950, lon: -16.700 },
+    { keys: ['sudursveit', 'reynivellir', 'kalfafell', 'borgarhafn', 'borgarhofn', 'felli i sudursveit', 'gerdi i sudursveit', '=hali'], label: 'Suðursveit', region: 'Austur-Skaftafellssýsla', lat: 64.145, lon: -16.050 },
+    // Hornafjörður, Bjarnanes, Mýrar & Lón (including Árbær, A-Skaft., Brunnhóll, Einholt, Hoffell, Bæjarhreppur/Lón)
+    { keys: ['=hofn', 'hornafjord', 'bjarnanes', 'arnanes, bjarnanes', 'holar, bjarnanes', 'dilksnes', 'dilknes', 'einholt', 'einhols', 'myrar', 'a myrum', 'myrahr', 'brunnhol', 'brunhol', 'arbaer, a-skaft', 'arbae a myr', 'arbae, a-skaft', 'vidbord', 'vidarbord', 'vindbord', 'lambleik', 'raudaberg', 'eskey', 'holtasel', 'hoffell', 'nesjum', 'nesjahrepp', 'stafafell', '=baejarhreppur', '=baejarhreppi', '=baejarhr', 'thorisdalur, baejarhrepp', 'krossaland, baejarhrepp', '=lon', 'austur-skaft', 'austurskaft', 'a-skaft'], label: 'Hornafjörður / Mýrar & Lón', region: 'Austur-Skaftafellssýsla', lat: 64.265, lon: -15.220 },
     { keys: ['vestmannaeyj', 'heimaey'], label: 'Vestmannaeyjar', region: 'Suðurland', lat: 63.438, lon: -20.269 },
     { keys: ['skard a landi', 'skard, rangar', 'landsveit', 'svinhag', 'klofa', 'klofi', 'galtalaek'], label: 'Skarð á Landi / Landsveit', region: 'Rangárvallasýsla', lat: 63.955, lon: -20.115 },
-    { keys: ['keldur', 'tunga, keldna', 'vestri-tunga', 'sigluvik', 'storuvellir', 'hvolsvoll', 'hella', 'rangarvall', 'rngrvl', 'eyjafjoll', 'fljotshlid', 'landeyj', 'oddi', 'stori-dalur', 'storidalur', 'breidabolstad'], label: 'Keldur & Rangárvallasýsla', region: 'Rangárvallasýsla', lat: 63.822, lon: -20.080 },
+    { keys: ['keldur', 'keldnasokn', 'vestri-kirkjubae', 'tunga, keldna', 'vestri-tunga', 'sigluvik', 'storuvellir', 'hvolsvoll', 'hella', 'rangarvall', 'rngrvl', 'eyjafjoll', 'fljotshlid', 'landeyj', 'oddi', 'stori-dalur', 'storidalur', 'breidabolstad'], label: 'Keldur & Rangárvallasýsla', region: 'Rangárvallasýsla', lat: 63.822, lon: -20.080 },
 
     // Reykjavík & Capital Region
     { keys: ['hafnarfjord', 'hafnarfir'], label: 'Hafnarfjörður', region: 'Höfuðborgarsvæðið', lat: 64.067, lon: -21.937 },
@@ -202,13 +212,7 @@
     { keys: ['keflavik', 'reykjanes', 'njardvik', 'grindavik', 'sandgerdi', 'gardur', 'vogar'], label: 'Reykjanes / Keflavík', region: 'Suðurnes', lat: 64.004, lon: -22.562 },
     { keys: ['akranes'], label: 'Akranes', region: 'Vesturland', lat: 64.322, lon: -22.074 },
 
-    // Eyjafjörður & North-East
-    { keys: ['grimsey'], label: 'Grímsey', region: 'Norðurland eystra', lat: 66.544, lon: -18.010 },
-    { keys: ['akureyri', 'glerarthorp', 'eyrarland'], label: 'Akureyri', region: 'Eyjafjörður', lat: 65.6885, lon: -18.1262 },
-    { keys: ['horgardal', 'arnarneshrepp', 'krossar, arnarnes', 'hjalteyri', 'moler'], label: 'Hörgárdalur & Arnarnes', region: 'Eyjafjörður', lat: 65.775, lon: -18.235 },
-    { keys: ['arskog', 'staerri-arskog', 'dalvik', 'svarfadardal', 'vallnahrepp', 'vellir i svarfadardal'], label: 'Dalvík / Svarfaðardalur', region: 'Eyjafjörður', lat: 65.970, lon: -18.530 },
-    { keys: ['olafsfjord', 'siglufjord', 'fjallabyggd'], label: 'Siglufjörður / Ólafsfjörður', region: 'Norðurland eystra', lat: 66.150, lon: -18.908 },
-    { keys: ['eyjafjard', 'eyjafjord', 'grenivik', 'kaupang', 'munkathver', 'saurbae'], label: 'Eyjafjarðarsýsla', region: 'Norðurland eystra', lat: 65.580, lon: -18.100 },
+    // North-East (Langanes)
     { keys: ['langanes', 'skoruvik', 'hrollaugsstad', 'thorshofn', 'bakkafjord', 'gunnolfsvik', 'hofdi, langanes'], label: 'Langanes', region: 'Norðurland eystra', lat: 66.220, lon: -15.320 },
 
     // Skagafjörður & Húnavatnssýsla
@@ -224,7 +228,7 @@
     { keys: ['arness', '=arn'], label: 'Selfoss / Ölfus & Árnessýsla', region: 'Árnessýsla', lat: 63.933, lon: -21.000 },
     { keys: ['=rang'], label: 'Keldur & Rangárvallasýsla', region: 'Rangárvallasýsla', lat: 63.822, lon: -20.080 },
     { keys: ['=vestm'], label: 'Vestmannaeyjar', region: 'Suðurland', lat: 63.438, lon: -20.269 },
-    { keys: ['=skaft'], label: 'Öræfi / A-Skaftafellssýsla', region: 'Austur-Skaftafellssýsla', lat: 63.950, lon: -16.700 },
+    { keys: ['=skaft'], label: 'Hornafjörður / Mýrar & Lón', region: 'Austur-Skaftafellssýsla', lat: 64.265, lon: -15.220 },
     { keys: ['=eyj'], label: 'Eyjafjarðarsýsla', region: 'Norðurland eystra', lat: 65.580, lon: -18.100 },
     { keys: ['=thing'], label: 'Þingeyjarsýsla / Húsavík', region: 'Norðurland eystra', lat: 66.044, lon: -17.338 },
     { keys: ['=mul'], label: 'Breiðdalur / Suður-Múlasýsla', region: 'Austurland', lat: 64.790, lon: -14.080 },
