@@ -303,6 +303,8 @@ function renderPeopleList(people) {
     if (!p) return '';
     const displayName = p.name || 'Óþekkt nafn';
     const dates = [p.birth_year, p.death_year].filter(Boolean).join(' – ');
+    const dCnt = parseInt(p.descendant_count, 10) || 0;
+    const descBadge = dCnt > 0 ? `<span class="st-desc-badge rel-desc-badge" title="${dCnt} afkomendur">🌿 ${dCnt}</span>` : '';
     const isSelected = state.selectedPersonId === p.id;
     return `
       <div class="person-item ${isSelected ? 'active' : ''}" onclick="selectPerson('${p.id}')">
@@ -311,7 +313,7 @@ function renderPeopleList(people) {
         </div>
         <div class="person-info">
           <div class="person-name">${displayName}</div>
-          <div class="person-meta">${dates ? dates : 'Óþekkt ártöl'}</div>
+          <div class="person-meta">${dates ? dates : 'Óþekkt ártöl'}${descBadge}</div>
         </div>
       </div>
     `;
@@ -1590,6 +1592,8 @@ window.renderQuickSearchResults = function(query) {
     const years = [p.birth_year ? `f. ${p.birth_year}` : '', p.death_year ? `d. ${p.death_year}` : ''].filter(Boolean).join(' – ');
     const place = p.birth_place ? escapeHtmlSafe(String(p.birth_place).split(',')[0].trim()) : '';
     const meta = [years, place].filter(Boolean).join(' • ');
+    const dCnt = parseInt(p.descendant_count, 10) || 0;
+    const descBadge = dCnt > 0 ? `<span class="st-desc-badge rel-desc-badge" style="margin-left:auto;flex-shrink:0;" title="${dCnt} afkomendur">🌿 ${dCnt}</span>` : '';
     return `
       <button type="button" class="qs-result-item ${idx === 0 ? 'active' : ''}" data-qs-idx="${idx}" onclick="selectQuickSearchResult('${safeId}')">
         <div class="qs-avatar">
@@ -1599,6 +1603,7 @@ window.renderQuickSearchResults = function(query) {
           <div class="qs-item-name">${safeName}</div>
           ${meta ? `<div class="qs-item-meta">${meta}</div>` : ''}
         </div>
+        ${descBadge}
       </button>
     `;
   }).join('');
