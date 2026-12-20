@@ -548,12 +548,13 @@ function renderPersonProfile(details) {
     }
   }
   
-  // Descendant Count (Íslendingabók)
+  // Descendant Count (Íslendingabók + live tree descendants)
   const descRow = document.getElementById('p-descendant-count-row');
   const descVal = document.getElementById('p-descendant-count-val');
   if (descRow && descVal) {
-    if (p.descendant_count) {
-      descVal.innerHTML = `🌟 <strong>${p.descendant_count}</strong>`;
+    const pDescNum = Math.max(parseInt(p.descendant_count, 10) || 0, (family.children || []).length);
+    if (pDescNum > 0) {
+      descVal.innerHTML = `<span class="st-desc-badge rel-desc-badge" style="margin-left:0;" title="${pDescNum} afkomendur">🌿 <strong>${pDescNum}</strong></span>`;
       descRow.style.display = 'flex';
     } else {
       descRow.style.display = 'none';
@@ -579,9 +580,11 @@ function renderPersonProfile(details) {
     const safeId = escapeHtmlSafe(relPerson.id);
     const safeName = escapeHtmlSafe(relPerson.name || 'Óþekkt nafn');
     const safeExtra = extraText ? ` <span style="color:var(--text-muted);font-size:0.78rem;">${escapeHtmlSafe(extraText)}</span>` : '';
+    const dCnt = parseInt(relPerson.descendant_count, 10) || 0;
+    const descBadgeHtml = dCnt > 0 ? `<span class="st-desc-badge rel-desc-badge" title="${dCnt} afkomendur">🌿 ${dCnt}</span>` : '';
     return `
       <span class="relation-chip-row">
-        <span class="relation-value clickable" onclick="selectPerson('${safeId}')" style="color:var(--accent-gold);cursor:pointer;">${safeName}${safeExtra}</span>
+        <span class="relation-value clickable" onclick="selectPerson('${safeId}')" style="color:var(--accent-gold);cursor:pointer;">${safeName}${safeExtra}${descBadgeHtml}</span>
       </span>
     `;
   }
@@ -1792,7 +1795,8 @@ async function renderInteractiveTree() {
       const avatarUrl = getDisplayAvatarSrc(person.avatar_url || '');
       const initials = escapeHtmlSafe(getInitials(person.name));
       const sexCls = isFocus ? 'st-focus' : getSexClass(person);
-      const descBadge = person.descendant_count ? `<span class="st-desc-badge" title="${person.descendant_count} afkomendur">🌿 ${person.descendant_count}</span>` : '';
+      const dNum = parseInt(person.descendant_count, 10) || 0;
+      const descBadge = dNum > 0 ? `<span class="st-desc-badge" title="${dNum} afkomendur">🌿 ${dNum}</span>` : '';
 
       return `
         <div class="st-node ${sexCls} ${compactSize ? 'st-node-sm' : ''}" onclick="selectPerson('${escapeHtmlSafe(person.id)}')">
@@ -1839,7 +1843,7 @@ async function renderInteractiveTree() {
             <div class="st-m-card-sub">
               ${dates ? `<span>${dates}</span>` : ''}
               ${bPlace ? `<span>• ${bPlace}</span>` : ''}
-              ${person.descendant_count ? `<span class="st-desc-badge">🌿 ${person.descendant_count}</span>` : ''}
+              ${(parseInt(person.descendant_count, 10) || 0) > 0 ? `<span class="st-desc-badge" title="${parseInt(person.descendant_count, 10)} afkomendur">🌿 ${parseInt(person.descendant_count, 10)}</span>` : ''}
             </div>
           </div>
           ${isFocus ? '<span class="st-m-edit-pill">✏️</span>' : '<i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--accent-gold);flex-shrink:0;"></i>'}

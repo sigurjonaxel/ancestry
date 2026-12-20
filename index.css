@@ -4334,9 +4334,24 @@ body.tree-fullview-open {
 }
 
 .st-desc-badge {
-  font-size: 0.62rem;
+  font-size: 0.66rem;
   color: #9ae6b4;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.rel-desc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 5px;
+  padding: 0px 6px;
+  border-radius: 999px;
+  background: rgba(72, 187, 120, 0.14);
+  border: 1px solid rgba(154, 230, 180, 0.28);
+  font-size: 0.68rem;
+  line-height: 1.45;
+  vertical-align: middle;
 }
 
 /* Mobile Collapsible Sections & Cards */

@@ -685,6 +685,46 @@ window.fetch = async function(resource, init) {
         return out;
       }
 
+      function computeLiveDescendantCount(personObj) {
+        if (!personObj || !personObj.id) return 0;
+        const tid = personObj.tree_id || '';
+        const startId = personObj.id;
+        const stored = parseInt(personObj.descendant_count, 10) || 0;
+        const rels = data.relations || [];
+        const childMap = new Map();
+        for (let i = 0; i < rels.length; i++) {
+          const r = rels[i];
+          if (tid && r.tree_id && r.tree_id !== tid) continue;
+          if (r.relation_type === 'child') {
+            if (!childMap.has(r.person_id)) childMap.set(r.person_id, []);
+            childMap.get(r.person_id).push(r.related_id);
+          } else if (r.relation_type === 'father' || r.relation_type === 'mother') {
+            if (!childMap.has(r.related_id)) childMap.set(r.related_id, []);
+            childMap.get(r.related_id).push(r.person_id);
+          }
+        }
+        const visited = new Set();
+        const queue = (childMap.get(startId) || []).slice();
+        while (queue.length) {
+          const cur = queue.shift();
+          if (!cur || cur === startId || visited.has(cur)) continue;
+          visited.add(cur);
+          const next = childMap.get(cur);
+          if (next) {
+            for (let j = 0; j < next.length; j++) {
+              if (!visited.has(next[j]) && next[j] !== startId) queue.push(next[j]);
+            }
+          }
+        }
+        return Math.max(stored, visited.size);
+      }
+
+      function withDescCount(personObj) {
+        if (!personObj) return null;
+        const best = computeLiveDescendantCount(personObj);
+        return best > 0 ? Object.assign({}, personObj, { descendant_count: String(best) }) : personObj;
+      }
+
       function getDetailsForPerson(pid) {
         const cleanId = (pid || '').replace(/@/g, '');
         const person = data.people.find(p => p.id === cleanId || p.id === `@${cleanId}@`);
@@ -695,14 +735,14 @@ window.fetch = async function(resource, init) {
         const spouseRels = personRels.filter(r => r.relation_type === 'spouse');
         const childRels = personRels.filter(r => r.relation_type === 'child');
         const siblingRels = personRels.filter(r => r.relation_type === 'sibling');
-        const father = fatherRel ? data.people.find(p => p.id === fatherRel.related_id) : null;
-        const mother = motherRel ? data.people.find(p => p.id === motherRel.related_id) : null;
-        const spouse = dedupeRelatedPeople(spouseRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean));
-        const children = dedupeRelatedPeople(childRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean));
-        const siblings = dedupeRelatedPeople(siblingRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean));
+        const father = withDescCount(fatherRel ? data.people.find(p => p.id === fatherRel.related_id) : null);
+        const mother = withDescCount(motherRel ? data.people.find(p => p.id === motherRel.related_id) : null);
+        const spouse = dedupeRelatedPeople(spouseRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean)).map(withDescCount);
+        const children = dedupeRelatedPeople(childRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean)).map(withDescCount);
+        const siblings = dedupeRelatedPeople(siblingRels.map(r => data.people.find(p => p.id === r.related_id)).filter(Boolean)).map(withDescCount);
         const sources = (data.sources || []).filter(s => s.person_id === cleanId || s.person_id === `@${cleanId}@`);
         const suggestions = (data.suggestions || []).filter(s => s.person_id === cleanId || s.person_id === `@${cleanId}@`);
-        return { person, family: { father, mother, spouse, children, siblings }, sources, suggestions };
+        return { person: withDescCount(person), family: { father, mother, spouse, children, siblings }, sources, suggestions };
       }
 
       function parseJsonBody() {

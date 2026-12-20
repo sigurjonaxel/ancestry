@@ -191,7 +191,7 @@ def get_person_details(person_id):
             suggestions.append(d)
             
         cursor.execute("""
-            SELECT r.relation_type, p.id, p.name, p.birth_year, p.death_year, p.sex, p.avatar_url
+            SELECT r.relation_type, p.id, p.name, p.birth_year, p.death_year, p.sex, p.avatar_url, p.descendant_count
             FROM relations r 
             JOIN people p ON r.related_id = p.id 
             WHERE r.person_id = ?
@@ -209,7 +209,8 @@ def get_person_details(person_id):
             person_stub = {
                 "id": r["id"], "name": r["name"],
                 "birth_year": r["birth_year"], "death_year": r["death_year"],
-                "sex": r["sex"], "avatar_url": r["avatar_url"]
+                "sex": r["sex"], "avatar_url": r["avatar_url"],
+                "descendant_count": r["descendant_count"]
             }
             rtype = r["relation_type"]
             if rtype == "father":
