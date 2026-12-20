@@ -867,4 +867,824 @@
     }
   }
   window.refreshTodayCalendarBadge = refreshTodayCalendarBadge;
+
+  // ============================================================
+  // 4. INTERACTIVE 2D PEDIGREE COLLAPSE / ÆTTFLÉTTUKORT (SVG)
+  // ============================================================
+  const p2dState = {
+    mode: 'diamond', // 'diamond' | 'web'
+    treeId: 'sigurjon',
+    items: [],       // selectable connections [{ key, group, label, idA, idB, childId, dA, dB, partnerNote, story }]
+    selectedKey: '',
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    svgW: 720,
+    svgH: 600,
+    graph: null,
+    nodeMeta: new Map(),
+    wiredPan: false
+  };
+
+  function truncText(s, maxLen) {
+    const str = String(s || '');
+    return str.length > maxLen ? str.slice(0, maxLen - 1) + '…' : str;
+  }
+
+  function fmtYearsShort(p) {
+    if (!p) return '';
+    const by = String(p.birth_year || '').trim();
+    const dy = String(p.death_year || '').trim();
+    if (!by && !dy) return '';
+    return `${by || '?'}${dy ? '–' + dy : ''}`;
+  }
+
+  function applyP2DTransform() {
+    const canvas = document.getElementById('p2d-canvas');
+    if (canvas) {
+      canvas.style.transform = `translate(${p2dState.tx.toFixed(1)}px, ${p2dState.ty.toFixed(1)}px) scale(${p2dState.scale.toFixed(3)})`;
+    }
+    const lbl = document.getElementById('p2d-zoom-label');
+    if (lbl) lbl.textContent = `${Math.round(p2dState.scale * 100)}%`;
+  }
+
+  window.fitPedigree2D = function() {
+    const vp = document.getElementById('p2d-viewport');
+    if (!vp) return;
+    const vw = vp.clientWidth || 360;
+    const vh = vp.clientHeight || 480;
+    const pad = 20;
+    const s = Math.min((vw - pad * 2) / Math.max(1, p2dState.svgW), (vh - pad * 2) / Math.max(1, p2dState.svgH), 1.15);
+    p2dState.scale = Math.max(0.22, s);
+    p2dState.tx = (vw - p2dState.svgW * p2dState.scale) / 2;
+    p2dState.ty = Math.max(pad, (vh - p2dState.svgH * p2dState.scale) / 2);
+    applyP2DTransform();
+  };
+
+  window.zoomPedigree2D = function(factor) {
+    const vp = document.getElementById('p2d-viewport');
+    const vw = vp ? vp.clientWidth : 360;
+    const vh = vp ? vp.clientHeight : 480;
+    const cx = vw / 2;
+    const cy = vh / 2;
+    const nextScale = Math.max(0.2, Math.min(2.6, p2dState.scale * factor));
+    const ratio = nextScale / p2dState.scale;
+    p2dState.tx = cx - (cx - p2dState.tx) * ratio;
+    p2dState.ty = cy - (cy - p2dState.ty) * ratio;
+    p2dState.scale = nextScale;
+    applyP2DTransform();
+  };
+
+  function wireP2DPanZoom() {
+    if (p2dState.wiredPan) return;
+    const vp = document.getElementById('p2d-viewport');
+    if (!vp) return;
+    p2dState.wiredPan = true;
+
+    const pointers = new Map();
+    let dragging = false;
+    let moved = false;
+    let downNodeId = null;
+    let lastX = 0;
+    let lastY = 0;
+    let pinchDist0 = 0;
+    let pinchScale0 = 1;
+
+    vp.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.p2d-node-card')) return;
+      const hitNode = e.target.closest('[data-p2d-id]');
+      downNodeId = hitNode ? hitNode.getAttribute('data-p2d-id') : null;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      vp.setPointerCapture(e.pointerId);
+      if (pointers.size === 1) {
+        dragging = true;
+        moved = false;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      } else if (pointers.size === 2) {
+        dragging = false;
+        downNodeId = null;
+        const pts = Array.from(pointers.values());
+        pinchDist0 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        pinchScale0 = p2dState.scale;
+      }
+    });
+
+    vp.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const pts = Array.from(pointers.values());
+        const d = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const rect = vp.getBoundingClientRect();
+        const mx = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const my = (pts[0].y + pts[1].y) / 2 - rect.top;
+        const nextScale = Math.max(0.2, Math.min(2.6, pinchScale0 * (d / pinchDist0)));
+        const ratio = nextScale / p2dState.scale;
+        p2dState.tx = mx - (mx - p2dState.tx) * ratio;
+        p2dState.ty = my - (my - p2dState.ty) * ratio;
+        p2dState.scale = nextScale;
+        applyP2DTransform();
+        return;
+      }
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      p2dState.tx += dx;
+      p2dState.ty += dy;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      applyP2DTransform();
+    });
+
+    const endPtr = (e) => {
+      const wasTap = pointers.size === 1 && !moved;
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinchDist0 = 0;
+      if (pointers.size === 0) dragging = false;
+      if (wasTap) {
+        if (downNodeId) {
+          showP2DNodeCard(downNodeId);
+        } else {
+          hideP2DNodeCard();
+        }
+      }
+      downNodeId = null;
+    };
+    vp.addEventListener('pointerup', endPtr);
+    vp.addEventListener('pointercancel', endPtr);
+
+    vp.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const nextScale = Math.max(0.2, Math.min(2.6, p2dState.scale * factor));
+      const ratio = nextScale / p2dState.scale;
+      p2dState.tx = mx - (mx - p2dState.tx) * ratio;
+      p2dState.ty = my - (my - p2dState.ty) * ratio;
+      p2dState.scale = nextScale;
+      applyP2DTransform();
+    }, { passive: false });
+  }
+
+  function hideP2DNodeCard() {
+    const el = document.getElementById('p2d-node-card');
+    if (el) el.style.display = 'none';
+  }
+
+  function showP2DNodeCard(pid) {
+    const el = document.getElementById('p2d-node-card');
+    const g = p2dState.graph;
+    if (!el || !g) return;
+    const p = g.peopleMap.get(pid);
+    if (!p) return;
+    const meta = p2dState.nodeMeta.get(pid) || {};
+    const yrs = fmtYearsShort(p);
+    const subParts = [];
+    if (yrs) subParts.push(yrs);
+    if (meta.count && meta.count > 1) subParts.push(`🔁 Birtist ${meta.count}× í ættartré`);
+    if (meta.roleLabel) subParts.push(meta.roleLabel);
+    const safeId = esc(pid);
+    el.innerHTML = `
+      <div class="p2d-nc-info">
+        <div class="p2d-nc-name">${esc(p.name || '')}</div>
+        <div class="p2d-nc-sub">${esc(subParts.join(' • '))}</div>
+      </div>
+      <div class="p2d-nc-actions">
+        <button type="button" class="p2d-nc-btn primary" onclick="closePedigree2DModal(); jumpFromRelCalc('${safeId}')">👤 Opna spjald</button>
+        <button type="button" class="p2d-nc-btn" onclick="closePedigree2DModal(); openRelationshipCalcModal('${safeId}')">🧬 Rekja</button>
+        <button type="button" class="p2d-nc-close" onclick="document.getElementById('p2d-node-card').style.display='none'">✕</button>
+      </div>
+    `;
+    el.style.display = 'flex';
+  }
+
+  function findShortestDescendantPath(startId, targetId, adjMap, maxSteps = 12) {
+    if (!startId || !targetId) return [];
+    if (startId === targetId) return [startId];
+    const visited = new Set([startId]);
+    const prev = new Map();
+    const q = [{ id: startId, d: 0 }];
+    while (q.length) {
+      const { id, d } = q.shift();
+      if (d >= maxSteps) continue;
+      for (const e of (adjMap.get(id) || [])) {
+        if (e.type !== 'child') continue;
+        if (visited.has(e.to)) continue;
+        visited.add(e.to);
+        prev.set(e.to, id);
+        if (e.to === targetId) {
+          const path = [targetId];
+          let cur = targetId;
+          while (prev.has(cur)) {
+            cur = prev.get(cur);
+            path.unshift(cur);
+          }
+          return path;
+        }
+        q.push({ id: e.to, d: d + 1 });
+      }
+    }
+    return [startId];
+  }
+
+  function findMinimalLcasInGraph(idA, idB, parentsMap) {
+    const ancA = collectAncestorPaths(idA, parentsMap);
+    const ancB = collectAncestorPaths(idB, parentsMap);
+    const cands = [];
+    for (const [aid, infoA] of ancA.entries()) {
+      const infoB = ancB.get(aid);
+      if (!infoB) continue;
+      cands.push({ aid, dA: infoA.dist, dB: infoB.dist, total: infoA.dist + infoB.dist, pathA: infoA.path, pathB: infoB.path });
+    }
+    if (!cands.length) return [];
+    const minimal = cands.filter(c => !cands.some(o => {
+      if (o.aid === c.aid) return false;
+      const oPars = parentsMap.get(o.aid);
+      if (oPars && oPars.has(c.aid)) return true;
+      return c.pathA.includes(o.aid) && c.pathB.includes(o.aid);
+    }));
+    minimal.sort((a, b) => (a.total - b.total) || (Math.max(a.dA, a.dB) - Math.max(b.dA, b.dB)));
+    return minimal;
+  }
+
+  function svgNodeBox(x, y, w, h, p, styleType, badgeText, roleLabel) {
+    const pid = p ? p.id : '';
+    const nm = truncText(p?.name || 'Óþekkt', 24);
+    const yr = fmtYearsShort(p);
+    const sx = String(p?.sex || '').toUpperCase();
+    const icon = styleType === 'lca' ? '🏛️ ' : (styleType === 'root' ? '⭐ ' : (sx === 'F' ? '👩 ' : (sx === 'M' ? '👨 ' : '')));
+    const cls = `p2d-node p2d-node-${styleType}`;
+    const bx = x - w / 2;
+    const by = y - h / 2;
+    if (pid) {
+      const prevMeta = p2dState.nodeMeta.get(pid) || {};
+      p2dState.nodeMeta.set(pid, { ...prevMeta, roleLabel: roleLabel || prevMeta.roleLabel });
+    }
+    const bw = badgeText ? Math.max(30, Math.round(badgeText.length * 6.8 + 14)) : 0;
+    const badgeSvg = badgeText
+      ? `<g transform="translate(${bx + w - bw / 2 - 4}, ${by - 3})">
+           <rect x="${(-bw / 2).toFixed(1)}" y="-9" width="${bw}" height="18" rx="9" class="p2d-node-badge-bg p2d-nb-${styleType}"></rect>
+           <text x="0" y="3.5" text-anchor="middle" class="p2d-node-badge-txt">${esc(badgeText)}</text>
+         </g>`
+      : '';
+    return `
+      <g class="${cls}" data-p2d-id="${esc(pid)}" style="cursor:pointer;">
+        <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w}" height="${h}" rx="10" class="p2d-box"></rect>
+        <text x="${x.toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" class="p2d-name">${esc(icon + nm)}</text>
+        <text x="${x.toFixed(1)}" y="${(y + 14).toFixed(1)}" text-anchor="middle" class="p2d-yrs">${esc(yr || roleLabel || '')}</text>
+        ${badgeSvg}
+      </g>
+    `;
+  }
+
+  function bezierPath(x1, y1, x2, y2) {
+    const my = (y1 + y2) / 2;
+    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${my.toFixed(1)}, ${x2.toFixed(1)} ${my.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  }
+
+  function renderDiamondSVG(item) {
+    const g = p2dState.graph;
+    const { peopleMap, parentsMap, adjMap } = g;
+    p2dState.nodeMeta = new Map();
+
+    const idA = resolveRelCalcId(item.idA);
+    const idB = resolveRelCalcId(item.idB);
+    const pA = peopleMap.get(idA);
+    const pB = peopleMap.get(idB);
+    if (!pA || !pB) return '<div class="explore-empty">Einstaklingar fundust ekki í grunni.</div>';
+
+    const lcas = findMinimalLcasInGraph(idA, idB, parentsMap);
+    if (!lcas.length) return '<div class="explore-empty">Enginn sameiginlegur blóðforfaðir fannst.</div>';
+
+    const primary = lcas[0];
+    // Take 1 or 2 LCAs if they share the exact same dA & dB (i.e. a married ancestor couple!)
+    const topLcas = lcas.filter(l => l.dA === primary.dA && l.dB === primary.dB).slice(0, 2);
+    const pathA = primary.pathA.slice().reverse(); // [LCA, ..., idA]
+    const pathB = primary.pathB.slice().reverse(); // [LCA, ..., idB]
+    const dA = primary.dA;
+    const dB = primary.dB;
+    const maxBranch = Math.max(dA, dB);
+
+    // Optional descendant tail down to tree root (Sigurjón or Lóa)
+    let tailIds = [];
+    const rootId = resolveRelCalcId(item.treeRootId || (p2dState.treeId === 'loa' ? 'I272771958737' : 'I212097023483'));
+    if (item.childId) {
+      const cId = resolveRelCalcId(item.childId);
+      tailIds = findShortestDescendantPath(cId, rootId, adjMap, 10);
+    }
+
+    const NW = 196;
+    const NH = 52;
+    const ROW_H = 88;
+    const PAD_T = 46;
+    const PAD_B = 46;
+    const COL_GAP = 124;
+    const W = 530;
+    const cx = W / 2;
+    const xL = cx - COL_GAP;
+    const xR = cx + COL_GAP;
+
+    const totalRows = maxBranch + (tailIds.length ? tailIds.length : 0) + (item.partnerNote ? 1 : 0);
+    const H = PAD_T + totalRows * ROW_H + PAD_B;
+    p2dState.svgW = W;
+    p2dState.svgH = H;
+
+    const rowY = (r) => PAD_T + r * ROW_H;
+
+    const edges = [];
+    const nodes = [];
+    const annotations = [];
+
+    // Subtle horizontal generation guide lines on left margin
+    for (let r = 0; r <= maxBranch; r++) {
+      const y = rowY(r);
+      const lbl = r === 0 ? 'Forfaðir' : `+${r}. liður`;
+      annotations.push(`<line x1="24" y1="${y}" x2="${W - 24}" y2="${y}" class="p2d-grid-line"></line>`);
+      annotations.push(`<text x="26" y="${y - 6}" class="p2d-grid-lbl">${lbl}</text>`);
+    }
+
+    // 1) Top Shared Ancestor(s) at row 0
+    const y0 = rowY(0);
+    const topPos = [];
+    if (topLcas.length === 2) {
+      const x1 = cx - 108;
+      const x2 = cx + 108;
+      topPos.push({ x: x1, y: y0, id: topLcas[0].aid });
+      topPos.push({ x: x2, y: y0, id: topLcas[1].aid });
+      edges.push(`<line x1="${x1 + NW / 2}" y1="${y0}" x2="${x2 - NW / 2}" y2="${y0}" class="p2d-edge-marriage-gold"></line>`);
+      annotations.push(`<text x="${cx}" y="${y0 + 5}" text-anchor="middle" style="font-size:14px;">💍</text>`);
+      nodes.push(svgNodeBox(x1, y0, NW, NH, peopleMap.get(topLcas[0].aid), 'lca', 'Forfaðir', 'Sameiginlegur forfaðir'));
+      nodes.push(svgNodeBox(x2, y0, NW, NH, peopleMap.get(topLcas[1].aid), 'lca', 'Forfaðir', 'Sameiginlegur forfaðir'));
+    } else {
+      topPos.push({ x: cx, y: y0, id: topLcas[0].aid });
+      nodes.push(svgNodeBox(cx, y0, NW + 24, NH, peopleMap.get(topLcas[0].aid), 'lca', '2× leiðir', 'Sameiginlegur forfaðir'));
+    }
+
+    // Branch labels
+    annotations.push(`<text x="${xL}" y="${rowY(0.56)}" text-anchor="middle" class="p2d-branch-lbl left">${esc(item.leftLabel || '← Vinstri leggur (' + dA + ' lið' + (dA === 1 ? 'ur' : 'ir') + ')')}</text>`);
+    annotations.push(`<text x="${xR}" y="${rowY(0.56)}" text-anchor="middle" class="p2d-branch-lbl right">${esc(item.rightLabel || 'Hægri leggur (' + dB + ' lið' + (dB === 1 ? 'ur' : 'ir') + ') →')}</text>`);
+
+    // 2) Left Branch (steps 1..dA)
+    let posA = { x: xL, y: rowY(dA) };
+    for (let i = 1; i < pathA.length; i++) {
+      const curId = pathA[i];
+      const yCur = rowY(i);
+      const isLast = i === pathA.length - 1;
+      if (i === 1) {
+        const srcX = topPos.length === 2 ? cx : topPos[0].x;
+        edges.push(`<path d="${bezierPath(srcX, y0 + NH / 2, xL, yCur - NH / 2)}" class="p2d-edge-left"></path>`);
+      } else {
+        edges.push(`<path d="${bezierPath(xL, rowY(i - 1) + NH / 2, xL, yCur - NH / 2)}" class="p2d-edge-left"></path>`);
+      }
+      const st = isLast ? (item.childId ? 'pair' : 'left') : 'left';
+      nodes.push(svgNodeBox(xL, yCur, NW, NH, peopleMap.get(curId), st, isLast ? `${dA}. liður` : '', isLast ? 'Leið A' : `${i}. kynslóð frá forföður`));
+    }
+
+    // 3) Right Branch (steps 1..dB)
+    let posB = { x: xR, y: rowY(dB) };
+    for (let i = 1; i < pathB.length; i++) {
+      const curId = pathB[i];
+      const yCur = rowY(i);
+      const isLast = i === pathB.length - 1;
+      if (i === 1) {
+        const srcX = topPos.length === 2 ? cx : topPos[0].x;
+        edges.push(`<path d="${bezierPath(srcX, y0 + NH / 2, xR, yCur - NH / 2)}" class="p2d-edge-right"></path>`);
+      } else {
+        edges.push(`<path d="${bezierPath(xR, rowY(i - 1) + NH / 2, xR, yCur - NH / 2)}" class="p2d-edge-right"></path>`);
+      }
+      const st = isLast ? (item.childId ? 'pair' : 'right') : 'right';
+      nodes.push(svgNodeBox(xR, yCur, NW, NH, peopleMap.get(curId), st, isLast ? `${dB}. liður` : '', isLast ? 'Leið B' : `${i}. kynslóð frá forföður`));
+    }
+
+    // 4) Convergence Connector between Person A and Person B
+    const kinShort = `${dA} ↔ ${dB}`;
+    const midX = cx;
+    const midY = (posA.y + posB.y) / 2;
+    const connCls = item.childId ? 'p2d-edge-loop-close' : 'p2d-edge-cross';
+    edges.push(`<path d="M ${(posA.x + NW / 2).toFixed(1)} ${posA.y.toFixed(1)} C ${midX.toFixed(1)} ${posA.y.toFixed(1)}, ${midX.toFixed(1)} ${posB.y.toFixed(1)}, ${(posB.x - NW / 2).toFixed(1)} ${posB.y.toFixed(1)}" class="${connCls}"></path>`);
+
+    const pillTxt = item.childId ? `💍 ${kinShort}` : (item.isCouple ? `💑 ${kinShort}` : `🧬 ${kinShort}`);
+    annotations.push(`
+      <g transform="translate(${midX.toFixed(1)}, ${midY.toFixed(1)})">
+        <rect x="-44" y="-14" width="88" height="28" rx="14" class="p2d-mid-pill ${item.childId ? 'hot' : 'cool'}"></rect>
+        <text x="0" y="5" text-anchor="middle" class="p2d-mid-pill-txt">${esc(pillTxt)}</text>
+      </g>
+    `);
+
+    // 5) Descendant Tail down to Sigurjón / Lóa (closes the diamond into the user!)
+    if (tailIds.length) {
+      for (let t = 0; t < tailIds.length; t++) {
+        const tid = tailIds[t];
+        const yT = rowY(maxBranch + 1 + t);
+        const isRoot = tid === rootId || t === tailIds.length - 1;
+        if (t === 0) {
+          edges.push(`<path d="${bezierPath(posA.x, posA.y + NH / 2, cx, yT - NH / 2)}" class="p2d-edge-tail"></path>`);
+          edges.push(`<path d="${bezierPath(posB.x, posB.y + NH / 2, cx, yT - NH / 2)}" class="p2d-edge-tail"></path>`);
+        } else {
+          edges.push(`<path d="${bezierPath(cx, rowY(maxBranch + t) + NH / 2, cx, yT - NH / 2)}" class="p2d-edge-tail"></path>`);
+        }
+        const badge = t === 0 ? 'Barn þeirra' : (isRoot ? 'Rót' : '');
+        nodes.push(svgNodeBox(cx, yT, NW + 16, NH, peopleMap.get(tid), isRoot ? 'root' : 'tail', badge, t === 0 ? 'Barn skylda parsins' : (isRoot ? 'Rót ættartrés' : 'Bein ættlína')));
+      }
+    } else if (item.partnerNote) {
+      const yN = posB.y + NH / 2 + 44;
+      edges.push(`<line x1="${posB.x}" y1="${posB.y + NH / 2}" x2="${posB.x}" y2="${yN - 16}" class="p2d-edge-cross" stroke-dasharray="4 4"></line>`);
+      annotations.push(`
+        <g transform="translate(${posB.x.toFixed(1)}, ${yN.toFixed(1)})">
+          <rect x="-120" y="-16" width="240" height="32" rx="16" class="p2d-partner-pill"></rect>
+          <text x="0" y="5" text-anchor="middle" class="p2d-partner-txt">${esc(truncText(item.partnerNote, 36))}</text>
+        </g>
+      `);
+    }
+
+    // Update story banner
+    const storyBar = document.getElementById('p2d-story-bar');
+    if (storyBar) {
+      storyBar.innerHTML = item.story || `<strong>${esc(pA.name)}</strong> &amp; <strong>${esc(pB.name)}</strong> — ${esc(item.label)} (${dA} ↔ ${dB} liðir). Smelltu á hvaða nafn sem er til að skoða spjald.`;
+    }
+
+    return `
+      <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="p2d-svg" xmlns="http://www.w3.org/2000/svg">
+        <g class="p2d-layer-grid">${annotations.slice(0, (maxBranch + 1) * 2).join('')}</g>
+        <g class="p2d-layer-edges">${edges.join('')}</g>
+        <g class="p2d-layer-nodes">${nodes.join('')}</g>
+        <g class="p2d-layer-overlay">${annotations.slice((maxBranch + 1) * 2).join('')}</g>
+      </svg>
+    `;
+  }
+
+  function renderFullWebSVG(treeId) {
+    const g = p2dState.graph;
+    const { peopleMap, parentsMap } = g;
+    p2dState.nodeMeta = new Map();
+
+    const rootId = resolveRelCalcId(treeId === 'loa' ? 'I272771958737' : 'I212097023483');
+    if (!peopleMap.has(rootId)) return '<div class="explore-empty">Rót fannst ekki.</div>';
+
+    // Enumerate ancestor paths within active tree up to gen 9
+    const MAX_GEN = 9;
+    const pathCounts = new Map();
+    const minDepth = new Map([[rootId, 0]]);
+    const childToParents = new Map();
+    const allPaths = [];
+
+    const inPath = new Set([rootId]);
+    function dfs(cur, path) {
+      const d = path.length - 1;
+      pathCounts.set(cur, (pathCounts.get(cur) || 0) + 1);
+      if (!minDepth.has(cur) || d < minDepth.get(cur)) minDepth.set(cur, d);
+      if (d >= MAX_GEN) {
+        allPaths.push(path.slice());
+        return;
+      }
+      const pars = parentsMap.get(cur);
+      let branched = false;
+      if (pars) {
+        for (const par of pars) {
+          const pp = peopleMap.get(par);
+          if (!pp || !pp.trees || !pp.trees.has(treeId)) continue;
+          if (inPath.has(par)) continue;
+          branched = true;
+          if (!childToParents.has(cur)) childToParents.set(cur, new Set());
+          childToParents.get(cur).add(par);
+          inPath.add(par);
+          path.push(par);
+          dfs(par, path);
+          path.pop();
+          inPath.delete(par);
+        }
+      }
+      if (!branched) allPaths.push(path.slice());
+    }
+    dfs(rootId, [rootId]);
+
+    // Select the most significant repeated ancestors: prioritize shallowest loop peaks (like Guðmundur fótalausi at gen 5!) AND highest-multiplicity (3x/4x) peaks
+    const repeatedShallow = Array.from(pathCounts.entries())
+      .filter(([id, cnt]) => id !== rootId && cnt >= 2)
+      .sort((a, b) => ((minDepth.get(a[0]) || 99) - (minDepth.get(b[0]) || 99)) || (b[1] - a[1]));
+    const repeatedTop = Array.from(pathCounts.entries())
+      .filter(([id, cnt]) => id !== rootId && cnt >= 3)
+      .sort((a, b) => (b[1] - a[1]) || ((minDepth.get(a[0]) || 99) - (minDepth.get(b[0]) || 99)));
+
+    const peaks = new Set();
+    for (const [aid] of repeatedShallow.slice(0, 10)) peaks.add(aid);
+    for (const [aid] of repeatedTop.slice(0, 8)) peaks.add(aid);
+
+    // Keep every node that lies on a path from rootId up to any peak
+    const keepNodes = new Set([rootId]);
+    const keepEdges = new Set(); // "parent|child"
+    for (const p of allPaths) {
+      let highestPeakIdx = -1;
+      for (let i = 1; i < p.length; i++) {
+        if (peaks.has(p[i])) highestPeakIdx = i;
+      }
+      if (highestPeakIdx > 0) {
+        for (let i = 0; i <= highestPeakIdx; i++) {
+          keepNodes.add(p[i]);
+          if (i > 0) keepEdges.add(`${p[i]}|${p[i - 1]}`);
+        }
+      }
+    }
+
+    if (keepNodes.size <= 1) {
+      return '<div class="explore-empty">Engar innri ættfléttulykkjur fundust í þessu tré.</div>';
+    }
+
+    // Group kept nodes by layer (oldest at top = layer 0, root at bottom!)
+    let maxD = 0;
+    keepNodes.forEach(id => { maxD = Math.max(maxD, minDepth.get(id) || 0); });
+    const layers = Array.from({ length: maxD + 1 }, () => []);
+    keepNodes.forEach(id => {
+      const row = maxD - (minDepth.get(id) || 0);
+      layers[row].push(id);
+    });
+
+    // Barycenter sweeps to minimize edge crossings
+    const parentsInSub = new Map();
+    const childrenInSub = new Map();
+    keepEdges.forEach(ek => {
+      const [par, ch] = ek.split('|');
+      if (!parentsInSub.has(ch)) parentsInSub.set(ch, []);
+      parentsInSub.get(ch).push(par);
+      if (!childrenInSub.has(par)) childrenInSub.set(par, []);
+      childrenInSub.get(par).push(ch);
+    });
+
+    const posIdx = new Map();
+    const rebuildIdx = () => layers.forEach(arr => arr.forEach((id, i) => posIdx.set(id, i)));
+    rebuildIdx();
+    for (let sweep = 0; sweep < 4; sweep++) {
+      // Top-down
+      for (let r = 1; r < layers.length; r++) {
+        layers[r].sort((a, b) => {
+          const pa = parentsInSub.get(a) || [];
+          const pb = parentsInSub.get(b) || [];
+          const ba = pa.length ? pa.reduce((s, x) => s + (posIdx.get(x) || 0), 0) / pa.length : 0;
+          const bb = pb.length ? pb.reduce((s, x) => s + (posIdx.get(x) || 0), 0) / pb.length : 0;
+          return ba - bb;
+        });
+        rebuildIdx();
+      }
+      // Bottom-up
+      for (let r = layers.length - 2; r >= 0; r--) {
+        layers[r].sort((a, b) => {
+          const ca = childrenInSub.get(a) || [];
+          const cb = childrenInSub.get(b) || [];
+          const ba = ca.length ? ca.reduce((s, x) => s + (posIdx.get(x) || 0), 0) / ca.length : 0;
+          const bb = cb.length ? cb.reduce((s, x) => s + (posIdx.get(x) || 0), 0) / cb.length : 0;
+          return ba - bb;
+        });
+        rebuildIdx();
+      }
+    }
+
+    const NW = 178;
+    const NH = 50;
+    const X_STEP = 204;
+    const Y_STEP = 96;
+    const maxCols = Math.max(...layers.map(l => l.length), 1);
+    const W = Math.max(760, maxCols * X_STEP + 110);
+    const H = layers.length * Y_STEP + 90;
+    p2dState.svgW = W;
+    p2dState.svgH = H;
+
+    const coords = new Map();
+    const gridLines = [];
+    for (let r = 0; r < layers.length; r++) {
+      const y = 55 + r * Y_STEP;
+      const genNum = maxD - r;
+      gridLines.push(`<line x1="20" y1="${y}" x2="${W - 20}" y2="${y}" class="p2d-grid-line"></line>`);
+      gridLines.push(`<text x="24" y="${y - 6}" class="p2d-grid-lbl">${genNum === 0 ? 'Rót' : genNum + '. liður'}</text>`);
+      const arr = layers[r];
+      const rowW = (arr.length - 1) * X_STEP;
+      const startX = (W - rowW) / 2;
+      arr.forEach((id, i) => {
+        coords.set(id, { x: startX + i * X_STEP, y });
+      });
+    }
+
+    const edgeSvgs = [];
+    keepEdges.forEach(ek => {
+      const [par, ch] = ek.split('|');
+      const p1 = coords.get(par);
+      const p2 = coords.get(ch);
+      if (!p1 || !p2) return;
+      const isGold = (pathCounts.get(par) || 0) >= 2;
+      edgeSvgs.push(`<path d="${bezierPath(p1.x, p1.y + NH / 2, p2.x, p2.y - NH / 2)}" class="${isGold ? 'p2d-edge-web-gold' : 'p2d-edge-web'}"></path>`);
+    });
+
+    const nodeSvgs = [];
+    keepNodes.forEach(id => {
+      const pos = coords.get(id);
+      const cnt = pathCounts.get(id) || 1;
+      const isRoot = id === rootId;
+      const st = isRoot ? 'root' : (cnt >= 3 ? 'lca' : (cnt === 2 ? 'pair' : 'tail'));
+      const badge = isRoot ? 'Rót' : (cnt >= 2 ? `${cnt}×` : '');
+      p2dState.nodeMeta.set(id, { count: cnt, roleLabel: isRoot ? 'Rót ættartrés' : (cnt >= 2 ? `Endurtekinn forfaðir (${cnt}×)` : `${minDepth.get(id)}. kynslóð`) });
+      nodeSvgs.push(svgNodeBox(pos.x, pos.y, NW, NH, peopleMap.get(id), st, badge, ''));
+    });
+
+    const storyBar = document.getElementById('p2d-story-bar');
+    if (storyBar) {
+      const tLabel = treeId === 'loa' ? 'Lóutrésins' : 'Sigurjónstrésins';
+      storyBar.innerHTML = `<strong>🕸️ Heildar-ættflétta ${tLabel}:</strong> Sýnir <strong>${keepNodes.size} lykil-ættingja</strong> í öllum helstu lykkjum (${peaks.size} margfaldir forfeður merktir <span style="color:var(--accent-gold);font-weight:700;">2×–4×</span>). Dragðu fingri til að hliðra eða notaðu +/−.`;
+    }
+
+    return `
+      <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="p2d-svg" xmlns="http://www.w3.org/2000/svg">
+        <g class="p2d-layer-grid">${gridLines.join('')}</g>
+        <g class="p2d-layer-edges">${edgeSvgs.join('')}</g>
+        <g class="p2d-layer-nodes">${nodeSvgs.join('')}</g>
+      </svg>
+    `;
+  }
+
+  function renderP2DActive() {
+    const canvas = document.getElementById('p2d-canvas');
+    const sel = document.getElementById('p2d-couple-select');
+    const tabD = document.getElementById('p2d-tab-diamond');
+    const tabW = document.getElementById('p2d-tab-web');
+    if (!canvas) return;
+    hideP2DNodeCard();
+
+    if (tabD) tabD.classList.toggle('active', p2dState.mode === 'diamond');
+    if (tabW) tabW.classList.toggle('active', p2dState.mode === 'web');
+    if (sel) sel.style.display = p2dState.mode === 'diamond' ? '' : 'none';
+
+    if (p2dState.mode === 'web') {
+      canvas.innerHTML = renderFullWebSVG(p2dState.treeId);
+    } else {
+      const item = p2dState.items.find(x => x.key === p2dState.selectedKey) || p2dState.items[0];
+      if (item) {
+        p2dState.selectedKey = item.key;
+        if (sel) sel.value = item.key;
+        canvas.innerHTML = renderDiamondSVG(item);
+      } else {
+        canvas.innerHTML = '<div class="explore-empty">Engar ættfléttur fundust til að teikna.</div>';
+      }
+    }
+    requestAnimationFrame(() => window.fitPedigree2D());
+  }
+
+  window.setPedigree2DMode = function(mode) {
+    p2dState.mode = mode === 'web' ? 'web' : 'diamond';
+    renderP2DActive();
+  };
+
+  window.onPedigree2DSelectChange = function(key) {
+    p2dState.selectedKey = key;
+    p2dState.mode = 'diamond';
+    renderP2DActive();
+  };
+
+  window.openPedigree2DModal = async function(opts = {}) {
+    const dlg = document.getElementById('dialog-pedigree-2d');
+    if (!dlg) return;
+    wireP2DPanZoom();
+
+    const treeId = opts.treeId || (typeof getActiveTreeId === 'function' ? getActiveTreeId() : 'sigurjon');
+    p2dState.treeId = treeId;
+    p2dState.mode = opts.mode || 'diamond';
+
+    const canvas = document.getElementById('p2d-canvas');
+    if (canvas) canvas.innerHTML = '<div class="explore-empty">Teikna 2D ættfléttukort…</div>';
+    showModalDialog(dlg);
+
+    try {
+      const [g, curTreeGraph, cross] = await Promise.all([
+        loadRelCalcGraph('all'),
+        fetch(`/api/tree_graph?tree_id=${encodeURIComponent(treeId)}`).then(r => r.json()),
+        typeof computeCrossTreeHighlights === 'function' ? computeCrossTreeHighlights().catch(() => null) : Promise.resolve(null)
+      ]);
+      p2dState.graph = g;
+
+      const items = [];
+      // 1) Consanguineous couples in active tree
+      if (typeof computePedigreeCollapse === 'function' && curTreeGraph && Array.isArray(curTreeGraph.people)) {
+        const pc = computePedigreeCollapse(curTreeGraph.people, curTreeGraph.relations, treeId);
+        const rootId = treeId === 'loa' ? 'I272771958737' : 'I212097023483';
+        for (const c of (pc.couples || [])) {
+          const key = `pc:${c.father.id}:${c.mother.id}`;
+          const icon = c.total <= 3 ? '🔴' : (c.total <= 5 ? '🟠' : '🔵');
+          const lcaStr = c.lcas.map(l => l.anc.name).join(' & ');
+          items.push({
+            key,
+            group: treeId === 'loa' ? '🧬 Skyld pör í Lóutré' : '🧬 Skyld pör í Sigurjónstré',
+            optText: `${icon} ${c.dA}↔${c.dB} • ${c.father.name} & ${c.mother.name}`,
+            label: c.label,
+            idA: c.father.id,
+            idB: c.mother.id,
+            childId: c.child ? c.child.id : null,
+            treeRootId: rootId,
+            leftLabel: `← Föðurleggur (${c.dA} lið${c.dA === 1 ? 'ur' : 'ir'})`,
+            rightLabel: `Móðurleggur (${c.dB} lið${c.dB === 1 ? 'ur' : 'ir'}) →`,
+            story: `<strong>${esc(c.father.name)}</strong> &amp; <strong>${esc(c.mother.name)}</strong> voru <strong>${esc(c.label)}</strong> út frá <strong>${esc(lcaStr)}</strong> (foreldrar ${esc(c.child?.name || '')}).`
+          });
+        }
+      }
+
+      // 2) Cross-tree highlights (Sigurjón <-> Lóa & closest cross-spouses)
+      if (cross) {
+        if (cross.sigLoaKin) {
+          items.push({
+            key: `ct:${cross.sigP.id}:${cross.loaP.id}`,
+            group: '🤝 Krosstengingar (Sigurjón ↔ Lóa)',
+            optText: `💑 ${cross.sigLoaKin.dR}↔${cross.sigLoaKin.dC} • Sigurjón & Lóa`,
+            label: cross.sigLoaKin.label,
+            idA: cross.sigP.id,
+            idB: cross.loaP.id,
+            isCouple: true,
+            leftLabel: `← Sigurjónsleggur (${cross.sigLoaKin.dR} liðir)`,
+            rightLabel: `Lóuleggur (${cross.sigLoaKin.dC} liðir) →`,
+            story: `<strong>Sigurjón</strong> &amp; <strong>Lóa</strong> eru <strong>${esc(cross.sigLoaKin.label)}</strong> (5 sameiginlegir forfeður innan 8 kynslóða — m.a. Hallur „ríki“ &amp; Vilborg).`
+          });
+        }
+        for (const sp of (cross.loaSpousesVsSig || [])) {
+          const pNames = sp.partners.map(x => x.name).join(', ');
+          items.push({
+            key: `ct:${cross.sigP.id}:${sp.person.id}`,
+            group: '🤝 Krosstengingar (Sigurjón ↔ Lóa)',
+            optText: `💍 ${sp.dR}↔${sp.dC} • Sigurjón ↔ ${sp.person.name}`,
+            label: sp.label,
+            idA: cross.sigP.id,
+            idB: sp.person.id,
+            partnerNote: `💍 Maki í Lóutré: ${pNames}`,
+            leftLabel: `← Sigurjón (${sp.dR} liðir)`,
+            rightLabel: `${sp.person.name.split(' ')[0]} (${sp.dC} liðir) →`,
+            story: `<strong>${esc(sp.person.name)}</strong> (maki ${esc(pNames)} í Lóutré) er <strong>${esc(sp.label)}</strong> við Sigurjón!`
+          });
+        }
+        for (const sp of (cross.sigSpousesVsLoa || [])) {
+          const pNames = sp.partners.map(x => x.name).join(', ');
+          items.push({
+            key: `ct:${cross.loaP.id}:${sp.person.id}`,
+            group: '🤝 Krosstengingar (Sigurjón ↔ Lóa)',
+            optText: `💍 ${sp.dR}↔${sp.dC} • Lóa ↔ ${sp.person.name}`,
+            label: sp.label,
+            idA: cross.loaP.id,
+            idB: sp.person.id,
+            partnerNote: `💍 Maki í Sigurjónstré: ${pNames}`,
+            leftLabel: `← Lóa (${sp.dR} liðir)`,
+            rightLabel: `${sp.person.name.split(' ')[0]} (${sp.dC} liðir) →`,
+            story: `<strong>${esc(sp.person.name)}</strong> (maki ${esc(pNames)} í Sigurjónstré) er <strong>${esc(sp.label)}</strong> við Lóu!`
+          });
+        }
+      }
+
+      // If caller passed a specific pair (idA, idB) not already in items, add it on top
+      if (opts.idA && opts.idB) {
+        const ra = resolveRelCalcId(opts.idA);
+        const rb = resolveRelCalcId(opts.idB);
+        const match = items.find(x => (resolveRelCalcId(x.idA) === ra && resolveRelCalcId(x.idB) === rb) || (resolveRelCalcId(x.idA) === rb && resolveRelCalcId(x.idB) === ra));
+        if (match) {
+          p2dState.selectedKey = match.key;
+        } else {
+          const pA = g.peopleMap.get(ra);
+          const pB = g.peopleMap.get(rb);
+          const customKey = `custom:${ra}:${rb}`;
+          items.unshift({
+            key: customKey,
+            group: 'Valin tenging',
+            optText: `🧬 ${pA?.name || ra} ↔ ${pB?.name || rb}`,
+            label: 'Skyldleiki',
+            idA: ra,
+            idB: rb,
+            childId: opts.childId || null,
+            treeRootId: treeId === 'loa' ? 'I272771958737' : 'I212097023483'
+          });
+          p2dState.selectedKey = customKey;
+        }
+      } else {
+        p2dState.selectedKey = items.length ? items[0].key : '';
+      }
+
+      p2dState.items = items;
+
+      // Populate grouped <select>
+      const sel = document.getElementById('p2d-couple-select');
+      if (sel) {
+        const groups = new Map();
+        for (const it of items) {
+          if (!groups.has(it.group)) groups.set(it.group, []);
+          groups.get(it.group).push(it);
+        }
+        sel.innerHTML = Array.from(groups.entries()).map(([grp, arr]) =>
+          `<optgroup label="${esc(grp)}">${arr.map(it => `<option value="${esc(it.key)}"${it.key === p2dState.selectedKey ? ' selected' : ''}>${esc(it.optText)}</option>`).join('')}</optgroup>`
+        ).join('');
+      }
+
+      renderP2DActive();
+    } catch (err) {
+      console.error('Pedigree 2D error:', err);
+      if (canvas) canvas.innerHTML = `<div class="explore-empty">Villa við að teikna 2D kort: ${esc(err.message)}</div>`;
+    }
+  };
+
+  window.closePedigree2DModal = function() {
+    closeModalDialog(document.getElementById('dialog-pedigree-2d'));
+  };
 })();

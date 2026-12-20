@@ -2413,7 +2413,10 @@ function renderPedigreeCollapseHtml(pc) {
           <div class="pc-couple-card">
             <div class="pc-couple-head">
               <span class="pc-badge ${badgeCls}">${escapeHtmlSafe(c.label)}</span>
-              <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(c.father.id)}', '${escapeHtmlSafe(c.mother.id)}')" title="Opna í skyldleikareikni">🧬 Rekja</button>
+              <div style="display:inline-flex; gap:0.3rem;">
+                <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openPedigree2DModal({ mode: 'diamond', idA: '${escapeHtmlSafe(c.father.id)}', idB: '${escapeHtmlSafe(c.mother.id)}', childId: '${escapeHtmlSafe(c.child ? c.child.id : '')}' })" title="Sjá 2D demantamynd">🕸️ 2D</button>
+                <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(c.father.id)}', '${escapeHtmlSafe(c.mother.id)}')" title="Opna í skyldleikareikni">🧬 Rekja</button>
+              </div>
             </div>
             <div class="pc-couple-names">${pLink(c.father)} <span style="color:var(--text-muted);">&amp;</span> ${pLink(c.mother)}</div>
             <div class="pc-couple-meta">${genTxt}${c.childGen === 0 ? '' : pLink(c.child)}</div>
@@ -2447,6 +2450,7 @@ function renderPedigreeCollapseHtml(pc) {
       <div class="pc-header-row">
         <h4 class="pc-section-title">🧬 Ættfléttur &amp; Margfaldir forfeður</h4>
         <div class="pc-summary-pills">
+          <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openPedigree2DModal({ mode: 'diamond' })">🕸️ Opna 2D kort</button>
           <span class="pc-pill">💍 ${pc.couples.length} skyld pör</span>
           <span class="pc-pill">🔁 ${pc.repeatedCount} margfaldir forfeður</span>
           <span class="pc-pill">🏛️ ${pc.uniqueAncestors} einstakir / ${pc.totalSlots} sæti</span>
@@ -2595,7 +2599,10 @@ function renderCrossTreeHighlightsHtml(ct) {
           <div class="pc-couple-card">
             <div class="pc-couple-head">
               <span class="pc-badge ${badgeCls}">${escapeHtmlSafe(item.label)}</span>
-              <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(rootId)}', '${escapeHtmlSafe(item.person.id)}')" title="Rekja í skyldleikareikni">🧬 Rekja</button>
+              <div style="display:inline-flex; gap:0.3rem;">
+                <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openPedigree2DModal({ mode: 'diamond', idA: '${escapeHtmlSafe(rootId)}', idB: '${escapeHtmlSafe(item.person.id)}' })" title="Sjá 2D mynd">🕸️ 2D</button>
+                <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(rootId)}', '${escapeHtmlSafe(item.person.id)}')" title="Rekja í skyldleikareikni">🧬 Rekja</button>
+              </div>
             </div>
             <div class="pc-couple-names">${xLink(item.person)}</div>
             <div class="pc-couple-meta">Maki: ${partnerStr}</div>
@@ -2610,7 +2617,10 @@ function renderCrossTreeHighlightsHtml(ct) {
       <div class="pc-couple-card" style="background: rgba(56, 189, 248, 0.08); border-color: rgba(56, 189, 248, 0.3); margin-bottom: 0.85rem;">
         <div class="pc-couple-head">
           <span class="pc-badge pc-badge-cool">💑 ${escapeHtmlSafe(ct.sigLoaKin.label)} • 5 sameiginlegir forfeður innan 8 liða</span>
-          <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(ct.sigP.id)}', '${escapeHtmlSafe(ct.loaP.id)}')">🧬 Rekja okkur</button>
+          <div style="display:inline-flex; gap:0.3rem;">
+            <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openPedigree2DModal({ mode: 'diamond', idA: '${escapeHtmlSafe(ct.sigP.id)}', idB: '${escapeHtmlSafe(ct.loaP.id)}' })">🕸️ 2D</button>
+            <button type="button" class="pc-trace-btn" onclick="closeTreeStatsModal(); openRelationshipCalcModal('${escapeHtmlSafe(ct.sigP.id)}', '${escapeHtmlSafe(ct.loaP.id)}')">🧬 Rekja okkur</button>
+          </div>
         </div>
         <div class="pc-couple-names">${xLink(ct.sigP)} <span style="color:var(--text-muted);">&amp;</span> ${xLink(ct.loaP)}</div>
         <div class="pc-couple-lca">Nánustu forfeður: ${ct.sigLoaKin.lcas.map(l => xLink(l)).join(' &amp; ')}</div>
@@ -4794,7 +4804,10 @@ function computeAndRenderRelationship() {
 
     resEl.innerHTML = `
       <div class="rel-calc-banner">
-        <div class="rel-calc-headline">🧬 ${escapeHtmlSafe(headline)}${areSpouses ? ' • 💍 Makar' : ''}</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+          <div class="rel-calc-headline">🧬 ${escapeHtmlSafe(headline)}${areSpouses ? ' • 💍 Makar' : ''}</div>
+          <button type="button" class="pc-trace-btn" onclick="closeRelationshipCalcModal(); openPedigree2DModal({ mode: 'diamond', idA: '${escapeHtmlSafe(pA.id)}', idB: '${escapeHtmlSafe(pB.id)}' })">🕸️ Sjá 2D mynd</button>
+        </div>
         <div class="rel-calc-sub">${minimalLCAs.length > 1 ? `Fann ${minimalLCAs.length} sameiginlega forfeður/ættleiðir í grunni.` : 'Blóðskyldleiki staðfestur í gegnum beinan forföður.'}</div>
       </div>
       ${lcaHtml}

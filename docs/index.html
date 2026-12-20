@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261220a">
+  <link rel="stylesheet" href="index.css?v=20261220c">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -137,6 +137,10 @@
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openTreeStatsModal();">
             <i data-lucide="bar-chart-2" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>📊 Ættartölfræði</span>
+          </button>
+          <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openPedigree2DModal();">
+            <i data-lucide="network" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span>🕸️ 2D Ættfléttukort</span>
           </button>
           <button type="button" class="saga-popover-item" onclick="closeHeaderMorePopover(); openNotableArticlesModal();">
             <i data-lucide="newspaper" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
@@ -485,8 +489,8 @@
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
   <script src="static_client.js?v=20261220a"></script>
-  <script src="app.js?v=20261220a"></script>
-  <script src="saga_explore.js?v=20261220b"></script>
+  <script src="app.js?v=20261220c"></script>
+  <script src="saga_explore.js?v=20261220c"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
@@ -1125,6 +1129,37 @@
       <button type="button" class="btn btn-secondary" onclick="closeLifespanTimelineModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
     </div>
     <div id="timeline-modal-body" class="explore-dialog-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: 4. 2D Pedigree Collapse / Ættfléttukort -->
+  <dialog class="saga-dialog explore-dialog p2d-dialog" id="dialog-pedigree-2d" closedby="any" aria-labelledby="dialog-p2d-title">
+    <div class="saga-dialog-header" style="padding-bottom: 0.6rem;">
+      <div>
+        <h3 id="dialog-p2d-title" style="margin:0;">
+          <span>🕸️ 2D Ættfléttukort</span>
+        </h3>
+        <div id="p2d-subtitle" class="explore-header-sub">Sjónræn 2D mynd af skyldum pörum, lykkjum og krosstengingum</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closePedigree2DModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
+    </div>
+    <div class="p2d-toolbar">
+      <div class="p2d-mode-tabs">
+        <button type="button" class="p2d-tab active" id="p2d-tab-diamond" onclick="setPedigree2DMode('diamond')">💎 Eitt par (Demantur)</button>
+        <button type="button" class="p2d-tab" id="p2d-tab-web" onclick="setPedigree2DMode('web')">🕸️ Heildarflétta</button>
+      </div>
+      <select id="p2d-couple-select" class="p2d-select" aria-label="Velja ættfléttu" onchange="onPedigree2DSelectChange(this.value)"></select>
+      <div class="p2d-zoom-bar">
+        <button type="button" class="p2d-zbtn" onclick="zoomPedigree2D(0.82)" title="Minnka">−</button>
+        <span id="p2d-zoom-label" class="p2d-zlabel">100%</span>
+        <button type="button" class="p2d-zbtn" onclick="zoomPedigree2D(1.22)" title="Stækka">+</button>
+        <button type="button" class="p2d-zbtn" onclick="fitPedigree2D()" title="Passa í glugga">⌖ Passa</button>
+      </div>
+    </div>
+    <div id="p2d-story-bar" class="p2d-story-bar"></div>
+    <div id="p2d-viewport" class="p2d-viewport">
+      <div id="p2d-canvas" class="p2d-canvas"></div>
+      <div id="p2d-node-card" class="p2d-node-card" style="display:none;"></div>
+    </div>
   </dialog>
 
 </body>
