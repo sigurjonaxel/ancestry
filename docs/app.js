@@ -3082,10 +3082,11 @@ window.updateCloudSyncIndicator = function(status) {
   const hdrBtn = document.getElementById('header-cloud-sync-btn');
   const hdrTxt = document.getElementById('header-cloud-sync-text');
 
-  const applyStyle = (el, textEl, label, bg, border, color, title) => {
+  const applyStyle = (el, textEl, icon, label, bg, border, color, title) => {
     if (!el) return;
-    if (textEl) textEl.textContent = label;
-    else el.textContent = label;
+    const html = `${icon}<span class="cloud-sync-label"> ${label}</span>`;
+    if (textEl) textEl.innerHTML = html;
+    else el.textContent = `${icon} ${label}`;
     el.style.display = 'inline-flex';
     el.style.background = bg;
     el.style.borderColor = border;
@@ -3094,14 +3095,14 @@ window.updateCloudSyncIndicator = function(status) {
   };
 
   if (status === 'connected') {
-    applyStyle(pill, null, '☁️ Skýjatengt', 'rgba(56,161,105,0.18)', 'rgba(56,161,105,0.45)', '#9ae6b4', 'Allar breytingar vistast sjálfkrafa í skýið (dulkóðað)');
-    applyStyle(hdrBtn, hdrTxt, '☁️ Ský', 'rgba(56,161,105,0.2)', 'rgba(56,161,105,0.55)', '#9ae6b4', 'Skýjatengt — smelltu til að samstilla breytingar frá öðrum tækjum núna');
+    applyStyle(pill, null, '☁️', 'Skýjatengt', 'rgba(56,161,105,0.18)', 'rgba(56,161,105,0.45)', '#9ae6b4', 'Allar breytingar vistast sjálfkrafa í skýið (dulkóðað)');
+    applyStyle(hdrBtn, hdrTxt, '☁️', 'Ský', 'rgba(56,161,105,0.2)', 'rgba(56,161,105,0.55)', '#9ae6b4', 'Skýjatengt — smelltu til að samstilla breytingar frá öðrum tækjum núna');
   } else if (status === 'connecting') {
-    applyStyle(pill, null, '☁️ Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.4)', 'var(--accent-gold)');
-    applyStyle(hdrBtn, hdrTxt, '☁️ Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.45)', 'var(--accent-gold)');
+    applyStyle(pill, null, '☁️', 'Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.4)', 'var(--accent-gold)');
+    applyStyle(hdrBtn, hdrTxt, '☁️', 'Tengist...', 'rgba(184,134,11,0.16)', 'rgba(184,134,11,0.45)', 'var(--accent-gold)');
   } else if (status === 'offline') {
-    applyStyle(pill, null, '☁️ Ótengt', 'rgba(229,62,62,0.14)', 'rgba(229,62,62,0.45)', '#feb2b2', 'Skýjatenging óvirk — breytingar vistast í vafra');
-    applyStyle(hdrBtn, hdrTxt, '☁️ Ótengt', 'rgba(229,62,62,0.16)', 'rgba(229,62,62,0.5)', '#feb2b2', 'Smelltu til að reyna aftur tengingu við skýið');
+    applyStyle(pill, null, '☁️', 'Ótengt', 'rgba(229,62,62,0.14)', 'rgba(229,62,62,0.45)', '#feb2b2', 'Skýjatenging óvirk — breytingar vistast í vafra');
+    applyStyle(hdrBtn, hdrTxt, '☁️', 'Ótengt', 'rgba(229,62,62,0.16)', 'rgba(229,62,62,0.5)', '#feb2b2', 'Smelltu til að reyna aftur tengingu við skýið');
   }
 };
 

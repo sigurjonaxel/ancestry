@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261219s">
+  <link rel="stylesheet" href="index.css?v=20261220a">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -78,7 +78,7 @@
         </button>
         <span class="brand-logo">Saga</span>
         <button type="button" id="header-cloud-sync-btn" onclick="syncCloudNow()" title="Smelltu til að samstilla breytingar við skýið núna" style="display: inline-flex; align-items: center; gap: 4px; margin-left: 0.25rem; padding: 0.22rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; cursor: pointer; border: 1px solid rgba(184,134,11,0.45); background: rgba(184,134,11,0.14); color: var(--accent-gold); white-space: nowrap;">
-          <span id="header-cloud-sync-text">☁️ Tengist...</span>
+          <span id="header-cloud-sync-text">☁️<span class="cloud-sync-label"> Tengist...</span></span>
         </button>
       </div>
       <div class="header-actions">
@@ -484,9 +484,9 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261219t"></script>
-  <script src="app.js?v=20261219t"></script>
-  <script src="saga_explore.js?v=20261219t"></script>
+  <script src="static_client.js?v=20261220a"></script>
+  <script src="app.js?v=20261220a"></script>
+  <script src="saga_explore.js?v=20261220a"></script>
 
   <!-- Sögulegar Greinar Modal -->
   <div class="modal-backdrop" id="modal-notable-articles" style="display: none;" onclick="if(event.target === this) closeNotableArticlesModal()">
