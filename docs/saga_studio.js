@@ -26,7 +26,7 @@
     { year: 1973, title: 'Heimaeyjargosið', desc: 'Eldgos hófst í Vestmannaeyjum 23. janúar 1973.' },
     { year: 1974, title: '1100 ára byggð — fæðingarár ykkar Lóu!', desc: 'Hringvegurinn opnaður yfir Skeiðarársand; bæði Sigurjón og Lóa fæddust þetta ár.' },
     { year: 2000, title: 'Aldamótin 2000', desc: 'Ný öld gekk í garð; internet- og erfðarannsóknaöldin í fullum blóma á Íslandi.' },
-    { year: 2026, title: 'Nútíminn — 2026', desc: 'Fjölskyldurnar sameinaðar í Saga með 2.173 skráðum ættingjum.' }
+    { year: 2026, title: 'Nútíminn — 2026', desc: 'Fjölskyldurnar sameinaðar í Sögu með yfir 2.430 skráðum ættingjum.' }
   ];
 
   function esc(str) {

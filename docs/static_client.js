@@ -333,8 +333,15 @@ async function decryptBuffer(arrayBuf, password) {
     key,
     data
   );
+  const bytes = new Uint8Array(decrypted);
+  // Transparently decompress gzip-compressed payload (magic bytes 0x1f 0x8b)
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream === 'function') {
+    const ds = new DecompressionStream('gzip');
+    const text = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).text();
+    return JSON.parse(text);
+  }
   const dec = new TextDecoder('utf-8');
-  return JSON.parse(dec.decode(decrypted));
+  return JSON.parse(dec.decode(bytes));
 }
 
 // Apply persistent local overrides from localStorage

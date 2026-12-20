@@ -290,16 +290,29 @@ function normalizeText(str) {
     .replace(/ö/g, 'o');
 }
 
-function renderPeopleList(people) {
+let peopleListRenderLimit = 200;
+let lastRenderedPeopleList = [];
+
+window.showMorePeopleList = function() {
+  peopleListRenderLimit += 250;
+  renderPeopleList(lastRenderedPeopleList, true);
+};
+
+function renderPeopleList(people, preserveLimit = false) {
   const container = document.getElementById('people-list-container');
   if (!container) return;
   
   if (!people || people.length === 0) {
+    lastRenderedPeopleList = [];
     container.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Engir einstaklingar fundust.</div>`;
     return;
   }
+
+  lastRenderedPeopleList = people;
+  if (!preserveLimit) peopleListRenderLimit = 200;
+  const visible = people.slice(0, peopleListRenderLimit);
   
-  container.innerHTML = people.map(p => {
+  const rowsHtml = visible.map(p => {
     if (!p) return '';
     const displayName = p.name || 'Óþekkt nafn';
     const dates = [p.birth_year, p.death_year].filter(Boolean).join(' – ');
@@ -318,7 +331,16 @@ function renderPeopleList(people) {
       </div>
     `;
   }).join('');
-  
+
+  const moreHtml = people.length > visible.length
+    ? `<div style="padding:0.6rem;text-align:center;">
+         <button type="button" class="btn btn-secondary" style="width:100%;font-size:0.78rem;padding:0.45rem;" onclick="showMorePeopleList()">
+           Sýna fleiri (${visible.length} af ${people.length} — notaðu leit til að sía)
+         </button>
+       </div>`
+    : '';
+
+  container.innerHTML = rowsHtml + moreHtml;
   try { if (window.lucide) lucide.createIcons(); } catch(e) {}
 }
 

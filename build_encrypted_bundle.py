@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, sys, sqlite3, json
+import os, sys, sqlite3, json, gzip
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import hashes
 DEFAULT_PASSWORD = os.environ.get("SAGA_AUTH_PASSWORD", "Saga2026")
 
 def build_and_encrypt(password=DEFAULT_PASSWORD):
-    print(f"🔒 Building and encrypting static bundle with password protection...")
+    print(f"🔒 Building, gzipping, and encrypting static bundle with password protection...")
     conn = sqlite3.connect('ancestry.db')
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
@@ -26,8 +26,9 @@ def build_and_encrypt(password=DEFAULT_PASSWORD):
         'tree_snapshots': get_all('SELECT * FROM tree_snapshots')
     }
 
-    plaintext = json.dumps(data, ensure_ascii=False).encode('utf-8')
-    print(f"  ✓ Database exported: {len(data['people'])} people, {len(plaintext)} bytes")
+    raw_json = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    plaintext = gzip.compress(raw_json, compresslevel=6)
+    print(f"  ✓ Database exported: {len(data['people'])} people | JSON {len(raw_json)/1024/1024:.2f} MB -> gzip {len(plaintext)/1024/1024:.2f} MB")
 
     # Encrypt with AES-256-GCM + PBKDF2
     salt = os.urandom(16)
