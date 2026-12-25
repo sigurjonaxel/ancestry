@@ -1374,7 +1374,7 @@ window.fetch = async function(resource, init) {
         }
         const people = (data.people || [])
           .filter(p => p.tree_id === treeId)
-          .map(p => ({ id: p.id, tree_id: p.tree_id, name: p.name, sex: p.sex, birth_year: p.birth_year, death_year: p.death_year, birth_date: p.birth_date, death_date: p.death_date, birth_place: p.birth_place, death_place: p.death_place, avatar_url: p.avatar_url || '' }));
+          .map(p => ({ id: p.id, tree_id: p.tree_id, name: p.name, sex: p.sex, birth_year: p.birth_year, death_year: p.death_year, birth_date: p.birth_date, death_date: p.death_date, birth_place: p.birth_place, death_place: p.death_place, avatar_url: p.avatar_url || '', descendant_count: p.descendant_count || '' }));
         const relations = (data.relations || [])
           .filter(r => r.tree_id === treeId)
           .map(r => ({ tree_id: r.tree_id, person_id: r.person_id, related_id: r.related_id, relation_type: r.relation_type }));

@@ -3139,6 +3139,84 @@ function renderCrossTreeHighlightsHtml(ct) {
   `;
 }
 
+function renderTopDescendantLinesHtml(people, relations) {
+  if (!Array.isArray(people) || !people.length) return '';
+  // Compute live in-Saga descendant count per person using BFS over parent->child
+  const childMap = new Map();
+  (relations || []).forEach(r => {
+    if (r.relation_type === 'child') {
+      if (!childMap.has(r.person_id)) childMap.set(r.person_id, new Set());
+      childMap.get(r.person_id).add(r.related_id);
+    } else if (r.relation_type === 'father' || r.relation_type === 'mother') {
+      if (!childMap.has(r.related_id)) childMap.set(r.related_id, new Set());
+      childMap.get(r.related_id).add(r.person_id);
+    }
+  });
+  const countInSaga = (startId) => {
+    const vis = new Set();
+    const q = Array.from(childMap.get(startId) || []);
+    while (q.length) {
+      const u = q.shift();
+      if (!u || u === startId || vis.has(u)) continue;
+      vis.add(u);
+      const next = childMap.get(u);
+      if (next) next.forEach(c => { if (!vis.has(c) && c !== startId) q.push(c); });
+    }
+    return vis.size;
+  };
+
+  const ranked = people
+    .map(p => {
+      const ibTotal = parseInt(p.descendant_count, 10) || 0;
+      const inSaga = countInSaga(p.id);
+      const total = Math.max(ibTotal, inSaga);
+      return { p, total, inSaga, pct: total > 0 ? Math.min(100, Math.round((inSaga / total) * 100)) : 0 };
+    })
+    .filter(x => x.total >= 50)
+    .sort((a, b) => (b.total - a.total) || (b.inSaga - a.inSaga))
+    .slice(0, 12);
+
+  if (!ranked.length) return '';
+  const maxTot = ranked[0].total;
+
+  const rowsHtml = ranked.map((x, idx) => {
+    const barW = Math.max(6, Math.round((x.total / maxTot) * 100));
+    const sagaW = Math.max(2, Math.round((x.inSaga / maxTot) * 100));
+    const yrs = [x.p.birth_year, x.p.death_year].filter(Boolean).join('–');
+    const lbl = x.total > x.inSaga ? `${x.total} (${x.inSaga})` : `${x.total}`;
+    return `
+      <div style="display:flex; flex-direction:column; gap:3px; padding:0.45rem 0.6rem; border-radius:8px; background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06);">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; font-size:0.82rem;">
+          <button type="button" class="pc-link" onclick="closeTreeStatsModal(); selectPerson('${escapeHtmlSafe(x.p.id)}')" style="text-align:left;">
+            ${idx + 1}. ${escapeHtmlSafe(x.p.name || '')} ${yrs ? `<span class="pc-yr">(${escapeHtmlSafe(yrs)})</span>` : ''}
+          </button>
+          <span class="st-desc-badge rel-desc-badge" title="Íslendingabók: ${x.total} • Í Sögu: ${x.inSaga} (${x.pct}%)">🌿 ${lbl}</span>
+        </div>
+        <div style="position:relative; height:6px; border-radius:999px; background:rgba(255,255,255,0.06); overflow:hidden;">
+          <div style="position:absolute; inset:0 auto 0 0; width:${barW}%; background:rgba(212,160,23,0.35); border-radius:999px;"></div>
+          <div style="position:absolute; inset:0 auto 0 0; width:${sagaW}%; background:#34d399; border-radius:999px;"></div>
+        </div>
+        <div style="font-size:0.68rem; color:var(--text-muted);">${x.pct}% komið í Sögu (${x.inSaga} af ${x.total})</div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="pedigree-collapse-section" style="background: rgba(52, 211, 153, 0.035); border-color: rgba(52, 211, 153, 0.25); margin-top: 1rem;">
+      <div class="pc-header-row">
+        <h4 class="pc-section-title" style="color: #6ee7b7;">🌿 Stærstu ættstofnar (Íslendingabók vs. Saga)</h4>
+        <div class="pc-summary-pills">
+          <span class="pc-pill" style="color:#6ee7b7;">■ Í Sögu</span>
+          <span class="pc-pill" style="color:#fde68a;">■ Íslendingabók</span>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:0.5rem;">
+        ${rowsHtml}
+      </div>
+    </div>
+  `;
+}
+
 window.openTreeStatsModal = async function() {
   const modal = document.getElementById('modal-tree-stats');
   const bodyEl = document.getElementById('tree-stats-body');
@@ -3157,11 +3235,13 @@ window.openTreeStatsModal = async function() {
     ]);
     const d = await statsRes.json();
     let pedigreeHtml = '';
+    let topLinesHtml = '';
     try {
       const g = await graphRes.json();
       if (g && Array.isArray(g.people) && Array.isArray(g.relations)) {
         const pc = computePedigreeCollapse(g.people, g.relations, currentTree);
         pedigreeHtml = renderPedigreeCollapseHtml(pc);
+        topLinesHtml = renderTopDescendantLinesHtml(g.people, g.relations);
       }
     } catch (pcErr) {
       console.warn('Pedigree collapse calc failed:', pcErr);
@@ -3195,6 +3275,7 @@ window.openTreeStatsModal = async function() {
       ${crossHtml}
 
       ${pedigreeHtml}
+      ${topLinesHtml}
 
       <div class="stats-grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
         <!-- Langlífasta fólkið -->
