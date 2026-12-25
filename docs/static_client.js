@@ -649,7 +649,7 @@ window.fetch = async function(resource, init) {
       
       if (path.endsWith('/api/tree')) {
         const treeId = u.searchParams.get('id') || 'sigurjon';
-        const people = data.people.filter(p => p.tree_id === treeId);
+        const people = data.people.filter(p => p.tree_id === treeId).map(withDescCount);
         return new Response(JSON.stringify({ tree_id: treeId, people }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       
@@ -692,8 +692,8 @@ window.fetch = async function(resource, init) {
         return out;
       }
 
-      function computeLiveDescendantCount(personObj) {
-        if (!personObj || !personObj.id) return 0;
+      function computeLiveDescendantStats(personObj) {
+        if (!personObj || !personObj.id) return { total: 0, inSaga: 0 };
         const tid = personObj.tree_id || '';
         const startId = personObj.id;
         const stored = parseInt(personObj.descendant_count, 10) || 0;
@@ -723,13 +723,15 @@ window.fetch = async function(resource, init) {
             }
           }
         }
-        return Math.max(stored, visited.size);
+        const inSaga = visited.size;
+        return { total: Math.max(stored, inSaga), inSaga };
       }
 
       function withDescCount(personObj) {
         if (!personObj) return null;
-        const best = computeLiveDescendantCount(personObj);
-        return best > 0 ? Object.assign({}, personObj, { descendant_count: String(best) }) : personObj;
+        const { total, inSaga } = computeLiveDescendantStats(personObj);
+        if (total <= 0) return personObj;
+        return Object.assign({}, personObj, { descendant_count: String(total), saga_descendant_count: inSaga });
       }
 
       function getDetailsForPerson(pid) {
@@ -759,6 +761,12 @@ window.fetch = async function(resource, init) {
           }
         } catch (e) {}
         return {};
+      }
+
+      if (path.endsWith('/api/update_person') || path.endsWith('/api/create_person') || path.endsWith('/api/delete_person') || path.endsWith('/api/add_relation') || path.endsWith('/api/remove_relation') || path.endsWith('/api/upload_avatar') || path.endsWith('/api/remove_avatar')) {
+        if (!window.SAGA_IS_ADMIN) {
+          return new Response(JSON.stringify({ error: 'Leshamur er virkur. Opnaðu Admin-aðgang í ⋯ valmyndinni til að breyta gögnum.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+        }
       }
 
       if (path.endsWith('/api/update_person')) {

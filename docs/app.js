@@ -290,6 +290,80 @@ function normalizeText(str) {
     .replace(/ö/g, 'o');
 }
 
+// =========================================================
+// Admin vs Read-Only Family Mode (default: Read-Only!)
+// Only SHA-256 hash is stored in client code — never plaintext.
+// =========================================================
+const SAGA_ADMIN_HASH = '2c6810b392a5bc5c0d1d09bfcfd1cf0a38a64d0186ed1da0cf7cc38fc3c912b4';
+const SAGA_ADMIN_STORAGE_KEY = 'saga_admin_unlocked_hash';
+
+async function sagaSha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text || '')));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function applySagaAdminState(isAdmin) {
+  window.SAGA_IS_ADMIN = Boolean(isAdmin);
+  if (document.body) {
+    document.body.classList.toggle('saga-readonly', !window.SAGA_IS_ADMIN);
+    document.body.classList.toggle('saga-admin', window.SAGA_IS_ADMIN);
+  }
+  const lbl = document.getElementById('admin-toggle-label');
+  if (lbl) lbl.textContent = window.SAGA_IS_ADMIN ? '🔓 Admin virkur (læsa)' : '🔒 Admin (leshamur)';
+}
+
+window.toggleSagaAdminMode = async function() {
+  if (window.SAGA_IS_ADMIN) {
+    localStorage.removeItem(SAGA_ADMIN_STORAGE_KEY);
+    applySagaAdminState(false);
+    if (typeof showToast === 'function') showToast('🔒 Skipt yfir í lesham.');
+    return;
+  }
+  const pwd = window.prompt('Sláðu inn Admin-lykilorð til að opna breytingar:');
+  if (!pwd) return;
+  try {
+    const h = await sagaSha256Hex(pwd.trim());
+    if (h === SAGA_ADMIN_HASH) {
+      localStorage.setItem(SAGA_ADMIN_STORAGE_KEY, h);
+      applySagaAdminState(true);
+      if (typeof showToast === 'function') showToast('🔓 Admin-aðgangur opnaður — breytingar virkar!');
+    } else {
+      if (typeof showToast === 'function') showToast('❌ Rangt Admin-lykilorð.');
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('❌ Gat ekki staðfest lykilorð.');
+  }
+};
+
+// Initialize read-only / admin state immediately on load
+(function initSagaAdminState() {
+  const run = () => {
+    try {
+      const savedHash = localStorage.getItem(SAGA_ADMIN_STORAGE_KEY) || '';
+      applySagaAdminState(savedHash === SAGA_ADMIN_HASH);
+    } catch (e) {
+      applySagaAdminState(false);
+    }
+  };
+  if (document.body) run();
+  else document.addEventListener('DOMContentLoaded', run);
+})();
+
+function formatDescBadgeHtml(personObj, extraCls = '', extraStyle = '') {
+  if (!personObj) return '';
+  const total = parseInt(personObj.descendant_count, 10) || 0;
+  const inSaga = parseInt(personObj.saga_descendant_count, 10) || 0;
+  if (total <= 0) return '';
+  const showSplit = inSaga > 0 && total > inSaga;
+  const label = showSplit ? `${total} (${inSaga})` : `${total}`;
+  const title = showSplit
+    ? `Íslendingabók: ${total} afkomendur • Komnir í Sögu: ${inSaga}`
+    : `${total} afkomendur`;
+  const cls = ['st-desc-badge', extraCls].filter(Boolean).join(' ');
+  const st = extraStyle ? ` style="${extraStyle}"` : '';
+  return `<span class="${cls}"${st} title="${title}">🌿 ${label}</span>`;
+}
+
 let peopleListRenderLimit = 200;
 let lastRenderedPeopleList = [];
 
@@ -316,8 +390,7 @@ function renderPeopleList(people, preserveLimit = false) {
     if (!p) return '';
     const displayName = p.name || 'Óþekkt nafn';
     const dates = [p.birth_year, p.death_year].filter(Boolean).join(' – ');
-    const dCnt = parseInt(p.descendant_count, 10) || 0;
-    const descBadge = dCnt > 0 ? `<span class="st-desc-badge rel-desc-badge" title="${dCnt} afkomendur">🌿 ${dCnt}</span>` : '';
+    const descBadge = formatDescBadgeHtml(p, 'rel-desc-badge');
     const isSelected = state.selectedPersonId === p.id;
     return `
       <div class="person-item ${isSelected ? 'active' : ''}" onclick="selectPerson('${p.id}')">
@@ -578,7 +651,11 @@ function renderPersonProfile(details) {
   if (descRow && descVal) {
     const pDescNum = Math.max(parseInt(p.descendant_count, 10) || 0, (family.children || []).length);
     if (pDescNum > 0) {
-      descVal.innerHTML = `<span class="st-desc-badge rel-desc-badge" style="margin-left:0;" title="${pDescNum} afkomendur">🌿 <strong>${pDescNum}</strong></span>`;
+      descVal.innerHTML = formatDescBadgeHtml(
+        Object.assign({}, p, { descendant_count: String(pDescNum) }),
+        'rel-desc-badge',
+        'margin-left:0;'
+      );
       descRow.style.display = 'flex';
     } else {
       descRow.style.display = 'none';
@@ -604,8 +681,7 @@ function renderPersonProfile(details) {
     const safeId = escapeHtmlSafe(relPerson.id);
     const safeName = escapeHtmlSafe(relPerson.name || 'Óþekkt nafn');
     const safeExtra = extraText ? ` <span style="color:var(--text-muted);font-size:0.78rem;">${escapeHtmlSafe(extraText)}</span>` : '';
-    const dCnt = parseInt(relPerson.descendant_count, 10) || 0;
-    const descBadgeHtml = dCnt > 0 ? `<span class="st-desc-badge rel-desc-badge" title="${dCnt} afkomendur">🌿 ${dCnt}</span>` : '';
+    const descBadgeHtml = formatDescBadgeHtml(relPerson, 'rel-desc-badge');
     return `
       <span class="relation-chip-row">
         <span class="relation-value clickable" onclick="selectPerson('${safeId}')" style="color:var(--accent-gold);cursor:pointer;">${safeName}${safeExtra}${descBadgeHtml}</span>
@@ -1614,8 +1690,7 @@ window.renderQuickSearchResults = function(query) {
     const years = [p.birth_year ? `f. ${p.birth_year}` : '', p.death_year ? `d. ${p.death_year}` : ''].filter(Boolean).join(' – ');
     const place = p.birth_place ? escapeHtmlSafe(String(p.birth_place).split(',')[0].trim()) : '';
     const meta = [years, place].filter(Boolean).join(' • ');
-    const dCnt = parseInt(p.descendant_count, 10) || 0;
-    const descBadge = dCnt > 0 ? `<span class="st-desc-badge rel-desc-badge" style="margin-left:auto;flex-shrink:0;" title="${dCnt} afkomendur">🌿 ${dCnt}</span>` : '';
+    const descBadge = formatDescBadgeHtml(p, 'rel-desc-badge', 'margin-left:auto;flex-shrink:0;');
     return `
       <button type="button" class="qs-result-item ${idx === 0 ? 'active' : ''}" data-qs-idx="${idx}" onclick="selectQuickSearchResult('${safeId}')">
         <div class="qs-avatar">
@@ -1822,8 +1897,7 @@ async function renderInteractiveTree() {
       const avatarUrl = getDisplayAvatarSrc(person.avatar_url || '');
       const initials = escapeHtmlSafe(getInitials(person.name));
       const sexCls = isFocus ? 'st-focus' : getSexClass(person);
-      const dNum = parseInt(person.descendant_count, 10) || 0;
-      const descBadge = dNum > 0 ? `<span class="st-desc-badge" title="${dNum} afkomendur">🌿 ${dNum}</span>` : '';
+      const descBadge = formatDescBadgeHtml(person);
 
       return `
         <div class="st-node ${sexCls} ${compactSize ? 'st-node-sm' : ''}" onclick="selectPerson('${escapeHtmlSafe(person.id)}')">
@@ -1870,7 +1944,7 @@ async function renderInteractiveTree() {
             <div class="st-m-card-sub">
               ${dates ? `<span>${dates}</span>` : ''}
               ${bPlace ? `<span>• ${bPlace}</span>` : ''}
-              ${(parseInt(person.descendant_count, 10) || 0) > 0 ? `<span class="st-desc-badge" title="${parseInt(person.descendant_count, 10)} afkomendur">🌿 ${parseInt(person.descendant_count, 10)}</span>` : ''}
+              ${formatDescBadgeHtml(person)}
             </div>
           </div>
           ${isFocus ? '<span class="st-m-edit-pill">✏️</span>' : '<i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--accent-gold);flex-shrink:0;"></i>'}

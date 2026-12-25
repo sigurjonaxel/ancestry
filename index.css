@@ -6481,3 +6481,38 @@ details.st-m-section[open] > summary.st-m-header::after {
     padding: 0.85rem 0.75rem;
   }
 }
+
+/* =========================================================
+   READ-ONLY FAMILY MODE (hidden unless Admin unlocks)
+   ========================================================= */
+body.saga-readonly #btn-create-person,
+body.saga-readonly #btn-create-person-menu,
+body.saga-readonly #btn-edit-person,
+body.saga-readonly #btn-add-relation,
+body.saga-readonly #btn-remove-avatar,
+body.saga-readonly #btn-run-ai-research,
+body.saga-readonly .st-focus-edit-btn,
+body.saga-readonly .tree-quick-pill,
+body.saga-readonly .st-node-add,
+body.saga-readonly button[onclick*="triggerAvatarUpload"],
+body.saga-readonly button[onclick*="openEditPersonModal"],
+body.saga-readonly button[onclick*="openCreatePersonModal"],
+body.saga-readonly button[onclick*="openAddRelationModal"],
+body.saga-readonly button[onclick*="removeProfileAvatar"],
+body.saga-readonly button[onclick*="deletePerson"],
+body.saga-readonly button[onclick*="removeRelation"] {
+  display: none !important;
+}
+
+body.saga-readonly .saga-popover-item#btn-admin-toggle {
+  grid-column: 1 / -1;
+  justify-content: center;
+  border-color: rgba(212, 160, 23, 0.35);
+  color: #fde68a;
+}
+
+body.saga-admin #btn-admin-toggle {
+  border-color: rgba(52, 211, 153, 0.55) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #6ee7b7 !important;
+}

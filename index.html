@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Saga — Ættfræðiaðstoð</title>
-  <link rel="stylesheet" href="index.css?v=20261220k">
+  <link rel="stylesheet" href="index.css?v=20261225a">
   <!-- Tesseract.js for OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <!-- Lucide Icons -->
@@ -113,9 +113,13 @@
             <i data-lucide="maximize-2" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>⛶ Fullskjár ættartré</span>
           </button>
-          <button type="button" class="saga-popover-item" style="grid-column: 1 / -1; justify-content: center;" onclick="closeHeaderMorePopover(); openCreatePersonModal();">
+          <button type="button" class="saga-popover-item" id="btn-create-person-menu" onclick="closeHeaderMorePopover(); openCreatePersonModal();">
             <i data-lucide="user-plus" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>➕ Nýr einstaklingur</span>
+          </button>
+          <button type="button" class="saga-popover-item" id="btn-admin-toggle" onclick="closeHeaderMorePopover(); toggleSagaAdminMode();">
+            <i data-lucide="shield" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span id="admin-toggle-label">🔒 Admin (leshamur)</span>
           </button>
         </div>
       </div>
@@ -443,7 +447,7 @@
   </div>
 
   <!-- App Logic script -->
-  <script src="app.js?v=20261220k"></script>
+  <script src="app.js?v=20261225a"></script>
   <script src="saga_explore.js?v=20261220h"></script>
   <script src="saga_studio.js?v=20261220b"></script>
 
