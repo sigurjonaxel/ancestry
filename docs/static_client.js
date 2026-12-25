@@ -199,6 +199,15 @@ function applyCloudState(data, cloudState) {
       if (data.ib_trace_queue) {
         delete data.ib_trace_queue[op.trace_key];
       }
+    } else if (op.op === 'family_suggestion' && op.suggestion_id) {
+      data.family_suggestions = data.family_suggestions || {};
+      data.family_suggestions[op.suggestion_id] = op;
+    } else if (op.op === 'resolve_family_suggestion' && op.suggestion_id) {
+      data.family_suggestions_resolved = data.family_suggestions_resolved || {};
+      data.family_suggestions_resolved[op.suggestion_id] = op;
+      if (data.family_suggestions && data.family_suggestions[op.suggestion_id]) {
+        delete data.family_suggestions[op.suggestion_id];
+      }
     }
   }
 
@@ -761,6 +770,157 @@ window.fetch = async function(resource, init) {
           }
         } catch (e) {}
         return {};
+      }
+
+      if (path.endsWith('/api/family_suggestions')) {
+        data.family_suggestions = data.family_suggestions || {};
+        data.family_suggestions_resolved = data.family_suggestions_resolved || {};
+        // Merge any local fallback pending suggestions
+        try {
+          const localS = JSON.parse(localStorage.getItem('saga_family_suggestions_local') || '{}');
+          for (const [k, v] of Object.entries(localS)) {
+            if (!data.family_suggestions_resolved[k] && !data.family_suggestions[k]) {
+              data.family_suggestions[k] = v;
+            }
+          }
+        } catch (e) {}
+        const pending = Object.values(data.family_suggestions)
+          .filter(x => x && x.suggestion_id && !data.family_suggestions_resolved[x.suggestion_id])
+          .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+        return new Response(JSON.stringify({ status: 'ok', pending, count: pending.length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/family_suggestion')) {
+        // Intentionally ALLOWED in Read-Only mode so family can submit pending suggestions!
+        const body = parseJsonBody();
+        const personId = String(body.person_id || '').replace(/@/g, '').trim();
+        const person = data.people.find(p => p.id === personId || p.id === `@${personId}@`);
+        if (!person) {
+          return new Response(JSON.stringify({ error: 'Einstaklingur fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+        const suggestionId = `fsug_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const opPayload = {
+          op: 'family_suggestion',
+          suggestion_id: suggestionId,
+          person_id: person.id,
+          tree_id: person.tree_id || 'sigurjon',
+          person_name: person.name || '',
+          kind: String(body.kind || 'correction'), // 'main_photo' | 'extra_photo' | 'delete_photo' | 'source_url' | 'correction'
+          photo_data: String(body.photo_data || '').slice(0, 140000),
+          url: String(body.url || '').trim(),
+          title: String(body.title || '').trim(),
+          text: String(body.text || '').trim(),
+          submitted_by: String(body.submitted_by || 'Fjölskyldumeðlimur').trim(),
+          created_at: new Date().toISOString(),
+          status: 'pending'
+        };
+        data.family_suggestions = data.family_suggestions || {};
+        data.family_suggestions[suggestionId] = opPayload;
+        try {
+          const localS = JSON.parse(localStorage.getItem('saga_family_suggestions_local') || '{}');
+          localS[suggestionId] = opPayload;
+          localStorage.setItem('saga_family_suggestions_local', JSON.stringify(localS));
+        } catch (e) {}
+        const pushed = await syncOpToCloud(opPayload);
+        return new Response(JSON.stringify({
+          status: 'ok',
+          suggestion_id: suggestionId,
+          cloud_synced: pushed,
+          message: pushed
+            ? '☁️ Tillaga send! Hún birtist í Admin-biðröðinni til yfirferðar.'
+            : 'Tillaga vistuð í vafra (bíður skýjatengingar).'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (path.endsWith('/api/resolve_family_suggestion')) {
+        if (!window.SAGA_IS_ADMIN) {
+          return new Response(JSON.stringify({ error: 'Aðeins Admin getur samþykkt eða hafnað tillögum.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+        }
+        const body = parseJsonBody();
+        const sugId = String(body.suggestion_id || '').trim();
+        const decision = body.action === 'approve' ? 'approved' : 'rejected';
+        data.family_suggestions = data.family_suggestions || {};
+        data.family_suggestions_resolved = data.family_suggestions_resolved || {};
+        let sug = data.family_suggestions[sugId];
+        if (!sug) {
+          try {
+            const localS = JSON.parse(localStorage.getItem('saga_family_suggestions_local') || '{}');
+            sug = localS[sugId];
+          } catch (e) {}
+        }
+        if (!sug) {
+          return new Response(JSON.stringify({ error: 'Tillaga fannst ekki.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        const person = data.people.find(p => p.id === sug.person_id || p.id === `@${sug.person_id}@`);
+        if (decision === 'approved' && person) {
+          if (sug.kind === 'main_photo') {
+            const newUrl = sug.photo_data || sug.url;
+            if (newUrl) {
+              // Preserve old avatar in extra_photos (never lose a photo!)
+              if (person.avatar_url) {
+                let extras = [];
+                try { extras = Array.isArray(person.extra_photos) ? person.extra_photos.slice() : JSON.parse(person.extra_photos || '[]'); } catch (e) { extras = []; }
+                if (!extras.some(x => (typeof x === 'string' ? x : x.url) === person.avatar_url)) {
+                  extras.push({ url: person.avatar_url, caption: `${person.name || ''} (fyrri aðalmynd)`, source: 'Aukamynd', confidence: 99 });
+                }
+                person.extra_photos = JSON.stringify(extras);
+              }
+              person.avatar_url = newUrl;
+              person.avatar_verified = 1;
+              await syncOpToCloud({ op: 'update_person', id: person.id, patch: { avatar_url: newUrl, avatar_verified: 1, extra_photos: person.extra_photos } });
+            }
+          } else if (sug.kind === 'extra_photo') {
+            const newUrl = sug.photo_data || sug.url;
+            if (newUrl) {
+              let extras = [];
+              try { extras = Array.isArray(person.extra_photos) ? person.extra_photos.slice() : JSON.parse(person.extra_photos || '[]'); } catch (e) { extras = []; }
+              extras.push({ url: newUrl, caption: sug.text || `Aukamynd frá ${sug.submitted_by}`, source: sug.submitted_by || 'Fjölskylda', confidence: 95 });
+              person.extra_photos = JSON.stringify(extras);
+              await syncOpToCloud({ op: 'update_person', id: person.id, patch: { extra_photos: person.extra_photos } });
+            }
+          } else if (sug.kind === 'delete_photo') {
+            person.avatar_url = '';
+            person.avatar_verified = 0;
+            await syncOpToCloud({ op: 'update_person', id: person.id, patch: { avatar_url: '', avatar_verified: 0 } });
+          } else if (sug.kind === 'source_url') {
+            const srcObj = {
+              id: `cloud_src_${Date.now()}`,
+              person_id: person.id,
+              title: sug.title || `Heimild frá ${sug.submitted_by}`,
+              snippet: sug.text || '',
+              link: sug.url || '',
+              created_at: new Date().toISOString()
+            };
+            data.sources = data.sources || [];
+            data.sources.unshift(srcObj);
+            await syncOpToCloud({ op: 'add_source', source: srcObj });
+          } else if (sug.kind === 'correction' && sug.text) {
+            const stamp = new Date().toISOString().slice(0, 10);
+            const noteLine = `\n- **[Fjölskylduábending ${stamp} — ${sug.submitted_by}]:** ${sug.text}`;
+            person.notes = (person.notes || '') + noteLine;
+            await syncOpToCloud({ op: 'update_person', id: person.id, patch: { notes: person.notes } });
+          }
+        }
+
+        const resolveOp = {
+          op: 'resolve_family_suggestion',
+          suggestion_id: sugId,
+          person_id: sug.person_id,
+          decision,
+          resolved_at: new Date().toISOString()
+        };
+        data.family_suggestions_resolved[sugId] = resolveOp;
+        delete data.family_suggestions[sugId];
+        try {
+          const localS = JSON.parse(localStorage.getItem('saga_family_suggestions_local') || '{}');
+          delete localS[sugId];
+          localStorage.setItem('saga_family_suggestions_local', JSON.stringify(localS));
+        } catch (e) {}
+        await syncOpToCloud(resolveOp);
+
+        const details = getDetailsForPerson(sug.person_id);
+        return new Response(JSON.stringify({ status: 'ok', decision, details }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (path.endsWith('/api/update_person') || path.endsWith('/api/create_person') || path.endsWith('/api/delete_person') || path.endsWith('/api/add_relation') || path.endsWith('/api/remove_relation') || path.endsWith('/api/upload_avatar') || path.endsWith('/api/remove_avatar')) {

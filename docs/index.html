@@ -170,6 +170,10 @@
             <i data-lucide="user-plus" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>➕ Nýr einstaklingur</span>
           </button>
+          <button type="button" class="saga-popover-item" id="btn-review-suggestions-menu" onclick="closeHeaderMorePopover(); openReviewSuggestionsModal();">
+            <i data-lucide="bell" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span id="review-suggestions-label">🔔 Tillögur</span>
+          </button>
           <button type="button" class="saga-popover-item" id="btn-admin-toggle" onclick="closeHeaderMorePopover(); toggleSagaAdminMode();">
             <i data-lucide="shield" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span id="admin-toggle-label">🔒 Admin (leshamur)</span>
@@ -274,6 +278,9 @@
                   </button>
                   <button type="button" class="btn btn-secondary" id="btn-edit-person" onclick="openEditPersonModal()" style="font-size: 0.74rem; padding: 0.25rem 0.65rem; background: rgba(184,134,11,0.18); border-color: rgba(184,134,11,0.5); color: var(--accent-gold); font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
                     <i data-lucide="pencil" style="width: 12px; height: 12px;"></i> Breyta upplýsingum
+                  </button>
+                  <button type="button" class="btn btn-secondary" id="btn-send-suggestion" onclick="openSendSuggestionModal()" style="font-size: 0.74rem; padding: 0.25rem 0.65rem; background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.45); color: #7dd3fc; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
+                    💡 Senda tillögu
                   </button>
                   <button type="button" class="btn btn-secondary" id="btn-trace-from-profile" onclick="openRelationshipCalcModal(state.selectedPersonId)" title="Rekja skyldleika frá þessum einstaklingi við hvern sem er (bæði trén eða Íslendingabók)" style="font-size: 0.74rem; padding: 0.25rem 0.65rem; background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.4); color: #7dd3fc; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
                     <i data-lucide="git-compare" style="width: 12px; height: 12px;"></i> Rekja skyldleika
@@ -505,8 +512,8 @@
 
   <!-- App Logic script -->
   <script type="module" src="cloud_sync.js?v=20261219e"></script>
-  <script src="static_client.js?v=20261225b"></script>
-  <script src="app.js?v=20261225c"></script>
+  <script src="static_client.js?v=20261225c"></script>
+  <script src="app.js?v=20261225d"></script>
   <script src="saga_explore.js?v=20261220h"></script>
   <script src="saga_studio.js?v=20261220b"></script>
 
@@ -1232,6 +1239,30 @@
       <button type="button" class="btn btn-secondary" onclick="closeFamilyQuizModal()" style="padding: 0.2rem 0.55rem; font-size: 0.82rem; margin-left: auto;">✕</button>
     </div>
     <div id="quiz-body" class="explore-dialog-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: Family Suggestion (Read-Only safe!) -->
+  <dialog id="dialog-send-suggestion" closedby="any" class="explore-dialog studio-dialog" style="max-width:520px;">
+    <div class="explore-toolbar" style="justify-content:space-between;">
+      <div>
+        <div style="font-weight:700; color:var(--accent-gold); font-size:0.98rem;">💡 Senda tillögu fyrir <span id="sug-target-name"></span></div>
+        <div class="explore-header-sub">Tillagan fer dulkóðuð í biðröð hjá Admin (breytir engu strax)</div>
+      </div>
+      <button type="button" class="qs-close-btn" onclick="closeSendSuggestionModal()">✕</button>
+    </div>
+    <div class="explore-dialog-body" id="send-suggestion-body"></div>
+  </dialog>
+
+  <!-- Native Dialog: Admin Pending Suggestions Queue -->
+  <dialog id="dialog-review-suggestions" closedby="any" class="explore-dialog studio-dialog" style="max-width:720px;">
+    <div class="explore-toolbar" style="justify-content:space-between;">
+      <div>
+        <div style="font-weight:700; color:var(--accent-gold); font-size:0.98rem;">🔔 Óafgreiddar tillögur fjölskyldunnar</div>
+        <div class="explore-header-sub">Samþykkt aðalmynd færir eldri mynd sjálfkrafa í aukamyndir</div>
+      </div>
+      <button type="button" class="qs-close-btn" onclick="closeReviewSuggestionsModal()">✕</button>
+    </div>
+    <div class="explore-dialog-body" id="review-suggestions-body"></div>
   </dialog>
 
 </body>

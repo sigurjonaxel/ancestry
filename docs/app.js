@@ -310,7 +310,235 @@ function applySagaAdminState(isAdmin) {
   }
   const lbl = document.getElementById('admin-toggle-label');
   if (lbl) lbl.textContent = window.SAGA_IS_ADMIN ? '🔓 Admin virkur (læsa)' : '🔒 Admin (leshamur)';
+  if (window.SAGA_IS_ADMIN) {
+    setTimeout(() => { if (typeof window.refreshPendingSuggestionsBadge === 'function') window.refreshPendingSuggestionsBadge(); }, 100);
+  }
 }
+
+// =========================================================
+// Family Suggestions (Read-Only safe -> Encrypted Cloud Queue -> Admin Review)
+// =========================================================
+let activeSugTab = 'main_photo';
+let activeSugPhotoData = '';
+
+window.refreshPendingSuggestionsBadge = async function() {
+  try {
+    const res = await fetch('/api/family_suggestions');
+    if (!res.ok) return;
+    const d = await res.json();
+    const lbl = document.getElementById('review-suggestions-label');
+    if (lbl) lbl.textContent = d.count > 0 ? `🔔 Tillögur (${d.count})` : '🔔 Tillögur';
+  } catch (e) {}
+};
+
+window.closeSendSuggestionModal = function() {
+  const dlg = document.getElementById('dialog-send-suggestion');
+  if (dlg && dlg.open) dlg.close();
+};
+
+window.openSendSuggestionModal = function(tab) {
+  const p = state.selectedPerson || (state.personDetails && state.personDetails.person);
+  if (!p) {
+    if (typeof showToast === 'function') showToast('Veldu fyrst einstakling.');
+    return;
+  }
+  activeSugTab = tab || 'main_photo';
+  activeSugPhotoData = '';
+  const nm = document.getElementById('sug-target-name');
+  if (nm) nm.textContent = p.name || '';
+  const dlg = document.getElementById('dialog-send-suggestion');
+  if (dlg && !dlg.open) dlg.showModal();
+  renderSendSuggestionForm();
+};
+
+window.setSugTab = function(t) {
+  activeSugTab = t;
+  renderSendSuggestionForm();
+};
+
+window.handleSugFilePick = function(inp) {
+  const file = inp && inp.files && inp.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 420;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.width * scale));
+      cv.height = Math.max(1, Math.round(img.height * scale));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      activeSugPhotoData = cv.toDataURL('image/jpeg', 0.78);
+      const prev = document.getElementById('sug-photo-preview');
+      if (prev) { prev.src = activeSugPhotoData; prev.style.display = 'block'; }
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+function renderSendSuggestionForm() {
+  const body = document.getElementById('send-suggestion-body');
+  if (!body) return;
+  const tabs = [
+    ['main_photo', '📸 Mynd'],
+    ['source_url', '📰 Grein / slóð'],
+    ['correction', '✏️ Leiðrétting']
+  ];
+  const tabsHtml = tabs.map(([k, lbl]) => {
+    const active = (k === 'main_photo' && ['main_photo', 'extra_photo', 'delete_photo'].includes(activeSugTab)) || activeSugTab === k;
+    return `<button type="button" class="qs-tree-pill ${active ? 'active' : ''}" onclick="setSugTab('${k}')">${lbl}</button>`;
+  }).join('');
+
+  let fieldsHtml = '';
+  if (['main_photo', 'extra_photo', 'delete_photo'].includes(activeSugTab)) {
+    fieldsHtml = `
+      <div style="display:flex; flex-direction:column; gap:0.45rem; font-size:0.8rem;">
+        <label><input type="radio" name="sug-photo-mode" value="main_photo" ${activeSugTab === 'main_photo' ? 'checked' : ''} onchange="activeSugTab=this.value"> Setja sem <strong>aðalmynd</strong> (færa gömlu í aukamyndir)</label>
+        <label><input type="radio" name="sug-photo-mode" value="extra_photo" ${activeSugTab === 'extra_photo' ? 'checked' : ''} onchange="activeSugTab=this.value"> Bæta við sem <strong>aukamynd</strong></label>
+        <label><input type="radio" name="sug-photo-mode" value="delete_photo" ${activeSugTab === 'delete_photo' ? 'checked' : ''} onchange="activeSugTab=this.value"> Biðja um að <strong>eyða núverandi mynd</strong></label>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:0.35rem; margin-top:0.35rem;">
+        <label style="font-size:0.78rem; color:var(--text-secondary);">Hlaða upp mynd úr síma / tölvu:</label>
+        <input type="file" accept="image/*" onchange="handleSugFilePick(this)" style="font-size:0.8rem;">
+        <img id="sug-photo-preview" src="${activeSugPhotoData || ''}" style="display:${activeSugPhotoData ? 'block' : 'none'}; max-height:140px; border-radius:8px; align-self:flex-start; border:1px solid rgba(212,160,23,0.4);">
+      </div>
+      <input type="url" id="sug-url" placeholder="Eða límdu myndaslóð (https://...)" class="greinar-select" style="width:100%; max-width:none;">
+      <textarea id="sug-text" rows="2" placeholder="Stutt lýsing / ártal myndar (valfrjálst)" class="greinar-select" style="width:100%; max-width:none;"></textarea>
+    `;
+  } else if (activeSugTab === 'source_url') {
+    fieldsHtml = `
+      <input type="url" id="sug-url" placeholder="Slóð á grein / PDF / Drive (https://...)" class="greinar-select" style="width:100%; max-width:none;">
+      <input type="text" id="sug-title" placeholder="Titill heimildar (t.d. Minningargrein í Mbl.)" class="greinar-select" style="width:100%; max-width:none;">
+      <textarea id="sug-text" rows="3" placeholder="Stutt lýsing á því sem skiptir máli..." class="greinar-select" style="width:100%; max-width:none;"></textarea>
+    `;
+  } else {
+    fieldsHtml = `
+      <textarea id="sug-text" rows="4" placeholder="T.d. réttur fæðingarstaður, menntun, starf eða villa í texta..." class="greinar-select" style="width:100%; max-width:none;"></textarea>
+    `;
+  }
+
+  body.innerHTML = `
+    <div class="qs-tree-pills" style="flex-wrap:wrap;">${tabsHtml}</div>
+    ${fieldsHtml}
+    <input type="text" id="sug-submitter" placeholder="Nafnið þitt (valfrjálst)" class="greinar-select" style="width:100%; max-width:none;" value="${escapeHtmlSafe(localStorage.getItem('saga_submitter_name') || '')}">
+    <button type="button" class="btn btn-primary" style="width:100%; padding:0.55rem;" onclick="submitFamilySuggestion()">📤 Senda tillögu til Admin</button>
+  `;
+}
+
+window.submitFamilySuggestion = async function() {
+  const p = state.selectedPerson || (state.personDetails && state.personDetails.person);
+  if (!p) return;
+  const kind = (document.querySelector('input[name="sug-photo-mode"]:checked')?.value) || activeSugTab;
+  const url = (document.getElementById('sug-url')?.value || '').trim();
+  const title = (document.getElementById('sug-title')?.value || '').trim();
+  const text = (document.getElementById('sug-text')?.value || '').trim();
+  const submitted_by = (document.getElementById('sug-submitter')?.value || '').trim() || 'Fjölskyldumeðlimur';
+  if (submitted_by !== 'Fjölskyldumeðlimur') localStorage.setItem('saga_submitter_name', submitted_by);
+
+  if (kind === 'main_photo' || kind === 'extra_photo') {
+    if (!activeSugPhotoData && !url) { showToast('Veldu mynd eða límdu slóð.'); return; }
+  } else if (kind === 'source_url') {
+    if (!url && !text) { showToast('Sláðu inn slóð eða lýsingu.'); return; }
+  } else if (kind === 'correction' && !text) {
+    showToast('Skrifaðu leiðréttinguna fyrst.'); return;
+  }
+
+  try {
+    const res = await fetch('/api/family_suggestion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person_id: p.id, kind, photo_data: activeSugPhotoData, url, title, text, submitted_by })
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'Villa');
+    closeSendSuggestionModal();
+    refreshPendingSuggestionsBadge();
+    showToast(d.message || 'Tillaga send!');
+  } catch (e) {
+    showToast('Villa við sendingu: ' + e.message);
+  }
+};
+
+window.closeReviewSuggestionsModal = function() {
+  const dlg = document.getElementById('dialog-review-suggestions');
+  if (dlg && dlg.open) dlg.close();
+};
+
+window.openReviewSuggestionsModal = async function() {
+  if (!window.SAGA_IS_ADMIN) { showToast('Aðeins Admin getur skoðað tillögur.'); return; }
+  const dlg = document.getElementById('dialog-review-suggestions');
+  if (dlg && !dlg.open) dlg.showModal();
+  const body = document.getElementById('review-suggestions-body');
+  if (!body) return;
+  body.innerHTML = '<div class="explore-empty">Sæki óafgreiddar tillögur…</div>';
+  try {
+    const res = await fetch('/api/family_suggestions');
+    const d = await res.json();
+    const list = d.pending || [];
+    refreshPendingSuggestionsBadge();
+    if (!list.length) {
+      body.innerHTML = '<div class="explore-empty">Engar óafgreiddar tillögur í biðröð! 🎉</div>';
+      return;
+    }
+    const kindLabels = {
+      main_photo: '📸 Ný aðalmynd (gamla → aukamynd)',
+      extra_photo: '🖼️ Ný aukamynd',
+      delete_photo: '🗑️ Beiðni um að eyða mynd',
+      source_url: '📰 Grein / slóð / skjal',
+      correction: '✏️ Leiðrétting / saga'
+    };
+    body.innerHTML = list.map(s => {
+      const preview = (s.photo_data || (['main_photo', 'extra_photo'].includes(s.kind) && s.url))
+        ? `<img src="${escapeHtmlSafe(s.photo_data || s.url)}" style="width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid rgba(212,160,23,0.45);flex-shrink:0;">`
+        : '';
+      return `
+        <div class="dna-section-card" style="gap:0.45rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <span class="pc-badge pc-badge-warm">${kindLabels[s.kind] || escapeHtmlSafe(s.kind)}</span>
+            <span style="font-size:0.72rem; color:var(--text-muted);">${escapeHtmlSafe(s.submitted_by || '')} • ${escapeHtmlSafe((s.created_at || '').slice(0, 10))}</span>
+          </div>
+          <div style="display:flex; gap:0.7rem; align-items:flex-start;">
+            ${preview}
+            <div style="min-width:0; flex:1; font-size:0.82rem; display:flex; flex-direction:column; gap:3px;">
+              <strong>${escapeHtmlSafe(s.person_name || s.person_id)}</strong>
+              ${s.title ? `<div style="color:#fde68a;">${escapeHtmlSafe(s.title)}</div>` : ''}
+              ${s.text ? `<div style="color:#e2e8f0;">${escapeHtmlSafe(s.text)}</div>` : ''}
+              ${s.url ? `<a href="${escapeHtmlSafe(s.url)}" target="_blank" style="color:#7dd3fc; word-break:break-all; font-size:0.76rem;">${escapeHtmlSafe(s.url)}</a>` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:0.45rem; justify-content:flex-end;">
+            <button type="button" class="btn btn-secondary" style="font-size:0.78rem; padding:0.3rem 0.7rem; color:#fda4af;" onclick="resolveFamilySuggestion('${escapeHtmlSafe(s.suggestion_id)}', 'reject')">❌ Hafna</button>
+            <button type="button" class="btn btn-primary" style="font-size:0.78rem; padding:0.3rem 0.85rem;" onclick="resolveFamilySuggestion('${escapeHtmlSafe(s.suggestion_id)}', 'approve')">✅ Samþykkja</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    body.innerHTML = `<div class="explore-empty">Villa: ${escapeHtmlSafe(e.message)}</div>`;
+  }
+};
+
+window.resolveFamilySuggestion = async function(sugId, action) {
+  try {
+    const res = await fetch('/api/resolve_family_suggestion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ suggestion_id: sugId, action })
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'Villa');
+    if (d.details && state.selectedPersonId === d.details.person?.id) {
+      state.personDetails = d.details;
+      renderPersonProfile(d.details);
+    }
+    showToast(action === 'approve' ? '✅ Tillaga samþykkt!' : '❌ Tillögu hafnað.');
+    openReviewSuggestionsModal();
+  } catch (e) {
+    showToast('Villa: ' + e.message);
+  }
+};
 
 window.toggleSagaAdminMode = async function() {
   if (window.SAGA_IS_ADMIN) {

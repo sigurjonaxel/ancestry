@@ -117,6 +117,10 @@
             <i data-lucide="user-plus" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span>➕ Nýr einstaklingur</span>
           </button>
+          <button type="button" class="saga-popover-item" id="btn-review-suggestions-menu" onclick="closeHeaderMorePopover(); openReviewSuggestionsModal();">
+            <i data-lucide="bell" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+            <span id="review-suggestions-label">🔔 Tillögur</span>
+          </button>
           <button type="button" class="saga-popover-item" id="btn-admin-toggle" onclick="closeHeaderMorePopover(); toggleSagaAdminMode();">
             <i data-lucide="shield" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
             <span id="admin-toggle-label">🔒 Admin (leshamur)</span>
@@ -447,7 +451,7 @@
   </div>
 
   <!-- App Logic script -->
-  <script src="app.js?v=20261225c"></script>
+  <script src="app.js?v=20261225d"></script>
   <script src="saga_explore.js?v=20261220h"></script>
   <script src="saga_studio.js?v=20261220b"></script>
 
