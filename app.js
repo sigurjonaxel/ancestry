@@ -925,7 +925,8 @@ window.openImageViewer = function(imgSrc, title, rawPath) {
   if (titleEl) titleEl.textContent = title || 'Ljósmynd';
   currentViewerImagePath = rawPath || null;
   if (btnSet) {
-    btnSet.style.display = currentViewerImagePath ? 'inline-flex' : 'none';
+    const isAdmin = Boolean(window.SAGA_IS_ADMIN);
+    btnSet.style.display = (isAdmin && currentViewerImagePath) ? 'inline-flex' : 'none';
   }
   modal.style.display = 'flex';
 };
