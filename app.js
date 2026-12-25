@@ -808,6 +808,31 @@ function renderPersonProfile(details) {
     }
   }
 
+  // Extra / secondary photos strip (never overwrites main avatar!)
+  const extraEl = document.getElementById('p-extra-photos');
+  if (extraEl) {
+    let extras = [];
+    if (p.extra_photos) {
+      try { extras = Array.isArray(p.extra_photos) ? p.extra_photos : JSON.parse(p.extra_photos); } catch (e) { extras = []; }
+    }
+    if (extras && extras.length > 0) {
+      extraEl.innerHTML = extras.map(item => {
+        const rawUrl = typeof item === 'string' ? item : (item.url || '');
+        if (!rawUrl) return '';
+        const src = getDisplayAvatarSrc(rawUrl);
+        const cap = (typeof item === 'object' && item.caption) ? item.caption : 'Aukamynd';
+        const srcTag = (typeof item === 'object' && item.source) ? ` (${item.source})` : '';
+        const confTag = (typeof item === 'object' && item.confidence) ? ` — ${item.confidence}% líkur` : '';
+        const fullCap = `${cap}${srcTag}${confTag}`;
+        return `<img src="${escapeHtmlSafe(src)}" alt="${escapeHtmlSafe(fullCap)}" title="${escapeHtmlSafe(fullCap)}" onclick="openImageViewer('${escapeHtmlSafe(src)}', '${escapeHtmlSafe(fullCap)}', '${escapeHtmlSafe(rawUrl)}')" style="width:34px;height:34px;border-radius:8px;object-fit:cover;border:1px solid rgba(212,160,23,0.55);cursor:pointer;">`;
+      }).join('');
+      extraEl.style.display = 'flex';
+    } else {
+      extraEl.innerHTML = '';
+      extraEl.style.display = 'none';
+    }
+  }
+
   // Quick Links
   const encodedName = encodeURIComponent(p.name || '');
   
